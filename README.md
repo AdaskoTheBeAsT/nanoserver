@@ -2,13 +2,13 @@
 
 **Run the "impossible" .NET workloads on Windows Nano Server 2025 (`ltsc2025`).**
 
-This README describes the **`2.2.1`** build configuration. See [what's new in `2.2.1`](#whats-new-in-v221), [what changed in `2.1.0`](#whats-new-in-v210), [what changed in `2.0.0`](#whats-new-in-v200), and [what changed in `1.8.0`](#whats-new-in-v180).
+This README describes the **`3.0.0`** **8-flavour** release configuration. See [Image Size Optimization Architecture & Measured Results](#-image-size-optimization-architecture--measured-results), [what's new in `3.0.0`](#whats-new-in-v300), [what changed in `2.2.1`](#whats-new-in-v221), [what changed in `2.1.0`](#whats-new-in-v210), [what changed in `2.0.0`](#whats-new-in-v200), and [what changed in `1.8.0`](#whats-new-in-v180).
 
 This repository provides community-maintained, reusable **Nano Server 2025 base images** (and sample `HealthApi` apps) published to a single unified Docker Hub repository (**`adaskothebeast/nanoserver`**) for the exact .NET scenarios where Microsoft's official images normally force you onto massive **5–8 GB Windows Server Core** containers:
 
-- ⚡ **32-bit (`x86`) & 64-bit (`x64`) ASP.NET Core 11** — Self-hosted **Kestrel** with the built-in COM STA & Win32 message-queue shim
-- 🌐 **32-bit (`x86`) & 64-bit (`x64`) ASP.NET Core 11 on IIS 10** — **`OutOfProcess`** on x86 and **`InProcess`** or **`OutOfProcess`** on x64 via ANCM V2
-- 🏛️ **32-bit (`x86`) & 64-bit (`x64`) Full .NET Framework 4.8.1 (`net481`) on IIS 10** — Full `System.Web` / ASP.NET Web API / MVC / WebForms
+- ⚡ **32-bit (`x86`) & 64-bit (`x64`) ASP.NET Core 11** — Self-hosted **Kestrel** with the built-in COM STA & Win32 message-queue shim (**610 MB – 706 MB**)
+- 🌐 **32-bit (`x86`), Hybrid `x64` (w/ WoW64), & Pure `x64` ASP.NET Core 11 on IIS 10** — **`OutOfProcess`** on x86 and **`InProcess`** or **`OutOfProcess`** on x64 via ANCM V2 (**619 MB – 722 MB**)
+- 🏛️ **32-bit (`x86`), Hybrid `x64` (w/ WoW64), & Pure `x64` Full .NET Framework 4.8.1 (`net481`) on IIS 10** — Full `System.Web` / ASP.NET Web API / MVC / WebForms (**625 MB – 728 MB**)
 
 ---
 
@@ -34,9 +34,9 @@ If you have ever tried to containerize a real-world enterprise .NET application 
 
 ### ❤️ What You Get Instead
 
-- 🪶 **50%–70% Smaller Image Footprint:**
+- 🪶 **85%–90% Smaller Image Footprint vs. Windows Server Core:**
   - `mcr.microsoft.com/windows/servercore:ltsc2025` starts at **4.85 GB** *before* adding IIS, .NET Framework 4.8.1, or ASP.NET Core (which pushes images to **5.5–8 GB**).
-  - These Nano Server 2025 images weigh in at **1.41 GB – 2.48 GB** *including* WoW64, IIS 10, and the .NET runtime — saving gigabytes on every CI/CD pull and AKS/ECS node.
+  - Using multi-stage FoD transplantation and single-bitness `.NET Framework` trimming with relative NTFS symlinks, **all 8 Nano Server 2025 images weigh just 610 MB – 728 MB** (only **124 MB – 242 MB** above the bare 486 MB `nanoserver:ltsc2025` OS base) — saving gigabytes on every CI/CD pull and AKS/ECS node.
 - ⚡ **Dramatically Faster CI/CD Builds & Cold Starts:**
   - Because the heavy OS feature installation (`IIS`, `WOWSupport`, `ANCM V2`, `.NET 11` / `.NET Framework 4.8.1`) is baked into a **pre-built Base Host Image**, your application `Dockerfile` only copies your compiled `bin/` output. App container builds finish in **seconds**, not minutes.
 - 🔌 **32-bit (`x86`) Native Interop Without the Bloated OS:**
@@ -54,10 +54,10 @@ Out of the box, `mcr.microsoft.com/windows/nanoserver:ltsc2025` **cannot** run a
 
 | Roadblock on Standard Nano Server 2025 | How This Repository Solves It |
 | :--- | :--- |
-| ❌ **No 32-bit (`x86` / WoW64) subsystem** (`SysWOW64` is missing, so 32-bit processes immediately fail to launch) | Installs `Microsoft.NanoServer.Datacenter.WOWSupport` using online `DISM /Add-Capability`, then completes pending CBS servicing and checks capability-provided files. |
-| ❌ **No IIS 10 included** | Installs `Microsoft.NanoServer.IIS` using online `DISM /Add-Capability`, configures IIS, and monitors WAS and W3SVC in the foreground. |
+| ❌ **No 32-bit (`x86` / WoW64) subsystem** (`SysWOW64` is missing, so 32-bit processes immediately fail to launch) | Installs `Microsoft.NanoServer.Datacenter.WOWSupport` (with online Windows Updates) in a disposable `fod-builder` stage, completes pending CBS servicing, and transplants only the ~84 MB runtime file + registry delta via `fod_transplant.exe` into a clean final `nanoserver:ltsc2025` stage. |
+| ❌ **No IIS 10 included** | Installs `Microsoft.NanoServer.IIS` (with online Windows Updates) in `fod-builder`, transplants only the ~7 MB IIS runtime file + registry delta into the clean final stage, restores IIS ACLs, and monitors `WAS` and `W3SVC` in the foreground via `iis_service_monitor.exe`. Available in both **Hybrid x64** (with WoW64) and **Pure x64** (without WoW64) flavours. |
 | ❌ **No `msiexec` or `netsh` to install ASP.NET Core Hosting Bundle (ANCM V2)** | ✅ Extracts `aspnetcoremodule_x64_en_v2.msi` in a builder stage and uses a standalone C# tool (`dotnet RegisterAncm.dll`) to register `aspnetcorev2.dll` and inject the `system.webServer/aspNetCore` schema into `applicationHost.config`. |
-| ❌ **No Full .NET Framework 4.8.1 (`net481`) or `System.Web`** | ✅ Transplants `C:\Windows\Microsoft.NET` (`Framework` + `Framework64`), native CLR CRT forwarders (`mscoree.dll`, `ucrtbase_clr0400.dll`, `vcruntime140_clr0400.dll`, `vcruntime140_1_clr0400.dll`), 32-bit/64-bit `inetsrv`, and NDP/ASP.NET registry hives from Server Core into Nano Server. |
+| ❌ **No Full .NET Framework 4.8.1 (`net481`) or `System.Web`** | ✅ Transplants a single-bitness, aggressively trimmed `C:\Windows\Microsoft.NET` (`Framework64`+`GAC_64` for x64 or `Framework`+`GAC_32` for x86, plus `GAC_MSIL` with 210 relative NTFS symlinks via `trim_netfx.ps1`), native CLR CRT forwarders (`mscoree.dll`, `ucrtbase_clr0400.dll`, `vcruntime140_clr0400.dll`, `vcruntime140_1_clr0400.dll`), `inetsrv`, and NDP/ASP.NET registry hives from Server Core into Nano Server (~107–114 MB vs. ~475 MB untrimmed). |
 | ❌ **No Single-Threaded Apartment (`STA` / `COINIT_APARTMENTTHREADED`) or Win32 message queue** (desktop window APIs required by COM are omitted) | Installs a native user-mode STA & Win32 message-queue shim (`nanoserver_sta_shim.dll`, 32-bit & 64-bit) into `System32` and `SysWOW64` via `user32.dll` / `ole32.dll` / `gdi32.dll` / `comctl32.dll` / `shell32.dll` / `winmm.dll` forwarders for scoped headless COM and message pumping (toggleable via `NANOSERVER_DISABLE_STA_SHIM=1`). See [current qualification results and limits](docs/plan-2026-11-14.md), [historical validation](docs/roundtable-fix-validation.md), and [benchmarks](docs/benchmarks/README.md). |
 | ❌ **No 32-bit Visual Basic 6 (`msvbvm60.dll`) runtime, legacy DDE/GDI/OLE1 PE exports, ANSI windowing, or registration-free `IDispatch` TypeLib marshaling** | ✅ Pre-installs `msvbvm60.dll` in `SysWOW64` across all 5 WoW64-enabled images, adds 35 missing `user32.dll` (DDE), `gdi32.dll`, and `ole32.dll` forwarder exports, provides ANSI window/class/message/clipboard and headless 96-DPI GDI device-context shims, and hooks `oleaut32.dll` (`SxsOleAut32RedirectTypeLibrary`) to resolve embedded `TYPELIB` resources in-memory without `HKCR\TypeLib` registry keys or `sxs.dll`. |
 | ❌ **No 32-bit Visual C++ 10.0 / MFC 10.0 (`mfc100u.dll`, `mfc100.dll`, `atl100.dll`, `msvcr100.dll`, `msvcp100.dll`), `gdiplus.dll`, or `msimg32.dll` runtimes, missing GDI path/transform/metafile exports, or broken `shell32.dll` forwarders (`windows.storage.dll.*`)** | ✅ Pre-installs the 32-bit VC++ 10.0 / MFC 10.0 runtime suite, `msimg32.dll`, and `gdiplus.dll` into `SysWOW64` across all 5 WoW64-enabled images, adds 46 missing `gdi32.dll` (40 exports), `user32.dll` (`MapVirtualKeyExA`), `shell32.dll` (`SHGetPathFromIDListW`, `DragQueryFileW`, `SHGetSpecialFolderLocation`), `winspool.drv` (`GetJobA`), and `winmm.dll` (`PlaySoundA`) exports, redirects broken `shell32.dll` forwarders (`windows.storage.dll.*`) to `nanoserver_sta_shim.dll`, and removes `SHELL32` and `gdiplus` from `KnownDLLs`. |
@@ -65,7 +65,7 @@ Out of the box, `mcr.microsoft.com/windows/nanoserver:ltsc2025` **cannot** run a
 
 ---
 
-## 📦 All 6 Flavours at a Glance
+## 📦 All 8 Flavours at a Glance
 
 ### Legacy calculation compatibility (1.7.0)
 
@@ -116,16 +116,147 @@ docker build -t ahu-nano-compat:local .\nanoserver-aspnet-x86
 
 Use a separate local image tag when validating application changes.
 
-The x64 Kestrel flavour includes the native STA and message-queue shim that stock Nano Server lacks. The image sizes below are historical measurements, not measurements of `2.2.1`.
+All eight flavours include the native COM STA & Win32 message-queue shim (`nanoserver_sta_shim.dll`). The five WoW64-enabled flavours (`aspnet-x86`, `iis-aspnet-x86`, `iis-aspnet-x64`, `iis-netfx-x86`, `iis-netfx-x64`) also bundle the 32-bit WoW64 subsystem and all eight legacy 32-bit runtimes (`msvbvm60.dll`, VC++ 10.0 / MFC 10.0, `msimg32.dll`, `gdiplus.dll`). The two **`-pure`** IIS flavours omit WoW64 and `wow64_runtimes` for pure 64-bit IIS deployments (~103 MB smaller).
 
-| Folder | Docker Hub Tag (`adaskothebeast/nanoserver`) | Runtime | Web Server & Hosting | Bitness | Image Size | Port |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 📁 [`nanoserver-aspnet-x86`](./nanoserver-aspnet-x86) | `:aspnet-x86` | **ASP.NET Core 11.0** (`win-x86`) | **Kestrel** (Self-hosted) | 32-bit (`x86`) | **1.47 GB** | `8080` |
-| 📁 [`nanoserver-aspnet-x64`](./nanoserver-aspnet-x64) | `:aspnet-x64` | **ASP.NET Core 11.0** (`win-x64`) | **Kestrel** (Self-hosted) | 64-bit (`x64`) | **697 MB** | `8080` |
-| 📁 [`nanoserver-iis-aspnet-x86`](./nanoserver-iis-aspnet-x86) | `:iis-aspnet-x86` | **ASP.NET Core 11.0** (`win-x86`) | **IIS 10** + ANCM V2 (`OutOfProcess`) | 64-bit IIS ➡️ 32-bit `dotnet.exe` | **2.58 GB** | `80` |
-| 📁 [`nanoserver-iis-aspnet-x64`](./nanoserver-iis-aspnet-x64) | `:iis-aspnet-x64` | **ASP.NET Core 11.0** (`win-x64`) | **IIS 10** + ANCM V2 (`InProcess` / `OutOfProcess`) | 64-bit (`x64`) | **2.39 GB** | `80` |
-| 📁 [`nanoserver-iis-netfx-x86`](./nanoserver-iis-netfx-x86) | `:iis-netfx-x86` | **.NET Framework 4.8.1** (`net481`) | **IIS 10** (`System.Web` Integrated) | 32-bit (`x86` `w3wp.exe`) | **2.04 GB** | `80` |
-| 📁 [`nanoserver-iis-netfx-x64`](./nanoserver-iis-netfx-x64) | `:iis-netfx-x64` | **.NET Framework 4.8.1** (`net481`) | **IIS 10** (`System.Web` Integrated) | 64-bit (`x64` `w3wp.exe`) | **2.03 GB** | `80` |
+| Folder | Docker Hub Tag (`adaskothebeast/nanoserver`) | Runtime | Web Server & Hosting | Bitness & WoW64 | Measured Size | Port |
+| :--- | :--- | :--- | :--- | :--- | ---: | :---: |
+| 📁 [`nanoserver-aspnet-x64`](./nanoserver-aspnet-x64) | `:aspnet-x64` | **ASP.NET Core 11.0** (`win-x64`) | **Kestrel** (Self-hosted) | Pure `x64` (no WoW64) | **610 MB** | `8080` |
+| 📁 [`nanoserver-aspnet-x86`](./nanoserver-aspnet-x86) | `:aspnet-x86` | **ASP.NET Core 11.0** (`win-x86`) | **Kestrel** (Self-hosted) | `x86` + WoW64 | **706 MB** | `8080` |
+| 📁 [`nanoserver-iis-aspnet-x64-pure`](./nanoserver-iis-aspnet-x64-pure) | `:iis-aspnet-x64-pure` | **ASP.NET Core 11.0** (`win-x64`) | **IIS 10** + ANCM V2 (`InProcess` / `OutOfProcess`) | Pure `x64` (no WoW64) | **619 MB** | `80` |
+| 📁 [`nanoserver-iis-aspnet-x64`](./nanoserver-iis-aspnet-x64) | `:iis-aspnet-x64` | **ASP.NET Core 11.0** (`win-x64`) | **IIS 10** + ANCM V2 (`InProcess` / `OutOfProcess`) | Hybrid `x64` + WoW64 | **722 MB** | `80` |
+| 📁 [`nanoserver-iis-aspnet-x86`](./nanoserver-iis-aspnet-x86) | `:iis-aspnet-x86` | **ASP.NET Core 11.0** (`win-x86`) | **IIS 10** + ANCM V2 (`OutOfProcess`) | `x64` IIS ➡️ `x86` `dotnet.exe` | **715 MB** | `80` |
+| 📁 [`nanoserver-iis-netfx-x64-pure`](./nanoserver-iis-netfx-x64-pure) | `:iis-netfx-x64-pure` | **.NET Framework 4.8.1** (`net481`) | **IIS 10** (`System.Web` Integrated) | Pure `x64` `w3wp.exe` (no WoW64) | **625 MB** | `80` |
+| 📁 [`nanoserver-iis-netfx-x64`](./nanoserver-iis-netfx-x64) | `:iis-netfx-x64` | **.NET Framework 4.8.1** (`net481`) | **IIS 10** (`System.Web` Integrated) | Hybrid `x64` `w3wp.exe` + WoW64 | **728 MB** | `80` |
+| 📁 [`nanoserver-iis-netfx-x86`](./nanoserver-iis-netfx-x86) | `:iis-netfx-x86` | **.NET Framework 4.8.1** (`net481`) | **IIS 10** (`System.Web` Integrated) | `x86` `w3wp.exe` + WoW64 | **727 MB** | `80` |
+
+### Choosing the Right Flavour
+
+```mermaid
+flowchart TD
+    Start["Select Nano Server Flavour"] --> Host{"Need IIS 10?"}
+    Host -- "No (Kestrel)" --> KArch{"32-bit x86 DLLs?"}
+    KArch -- "No (Pure x64)" --> AX64["aspnet-x64<br/>610 MB"]
+    KArch -- "Yes (x86 / WoW64)" --> AX86["aspnet-x86<br/>706 MB"]
+
+    Host -- "Yes (IIS 10)" --> RT{".NET Runtime?"}
+    RT -- "ASP.NET Core 11" --> IAArch{"App / Child Bitness?"}
+    IAArch -- "Pure x64 only" --> IAPure["iis-aspnet-x64-pure<br/>619 MB"]
+    IAArch -- "x64 + x86 helper" --> IAHyb["iis-aspnet-x64<br/>722 MB"]
+    IAArch -- "32-bit x86 app" --> IAX86["iis-aspnet-x86<br/>715 MB"]
+
+    RT -- ".NET Framework 4.8.1" --> NFArch{"App / Child Bitness?"}
+    NFArch -- "Pure x64 only" --> NFPure["iis-netfx-x64-pure<br/>625 MB"]
+    NFArch -- "x64 + x86 helper" --> NFHyb["iis-netfx-x64<br/>728 MB"]
+    NFArch -- "32-bit x86 app" --> NFX86["iis-netfx-x86<br/>727 MB"]
+```
+
+---
+
+## 📉 Image Size Optimization Architecture & Measured Results
+
+On top of the bare `mcr.microsoft.com/windows/nanoserver:ltsc2025` base OS (**486 MB**), the `v2.2.1` images previously ranged from **1.11 GB to 1.72 GB** for every WoW64 and IIS flavour. A full container-level audit and multi-stage redesign cut **404 MB to 1,095 MB** per image (**-36.4% to -63.7%**), bringing **every single flavour in the portfolio down to 610 MB – 728 MB** without removing online Windows Updates, IIS security ACLs, COM/STA support, or legacy 32-bit runtime compatibility.
+
+### Measured Size Reduction (`v2.2.1` vs. `v3.0.0`)
+
+| Image (`adaskothebeast/nanoserver`) | `v2.2.1` Size | `v3.0.0` Size | Savings | Reduction | Notes |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| `mcr.microsoft.com/windows/nanoserver:ltsc2025` | 486 MB | 486 MB | — | — | Base OS reference |
+| `:aspnet-x64` | 613 MB | **610 MB** | -3 MB | -0.5% | Single `.NET 11` zip + merged `RUN` layer |
+| `:aspnet-x86` | 1.11 GB (1,110 MB) | **706 MB** | **-404 MB** | **-36.4%** | FoD transplant (WOWSupport) + direct `COPY` |
+| `:iis-aspnet-x64` *(hybrid w/ WoW64)* | 1.24 GB (1,240 MB) | **722 MB** | **-518 MB** | **-41.8%** | FoD transplant (IIS + WOWSupport) + merged `RUN` |
+| `:iis-aspnet-x64-pure` *(new, no WoW64)* | *(1,240 MB hybrid)* | **619 MB** | **-621 MB** | **-50.1%** | IIS-only FoD transplant; omits WoW64 & `wow64_runtimes` |
+| `:iis-aspnet-x86` | 1.23 GB (1,230 MB) | **715 MB** | **-515 MB** | **-41.9%** | FoD transplant (IIS + WOWSupport) + single `.NET 11` zip |
+| `:iis-netfx-x64` *(hybrid w/ WoW64)* | 1.72 GB (1,720 MB) | **728 MB** | **-992 MB** | **-57.7%** | FoD transplant + single-bitness `.NET 4.8.1` + symlinks |
+| `:iis-netfx-x64-pure` *(new, no WoW64)* | *(1,720 MB hybrid)* | **625 MB** | **-1,095 MB** | **-63.7%** | IIS-only transplant + trimmed x64 `.NET 4.8.1` + symlinks |
+| `:iis-netfx-x86` | 1.72 GB (1,720 MB) | **727 MB** | **-993 MB** | **-57.7%** | FoD transplant + trimmed x86 `.NET 4.8.1` + symlinks |
+
+```mermaid
+xychart-beta
+    title "Image Size Comparison: v2.2.1 Baseline (Bars) vs. v3.0.0 (Line) in MB"
+    x-axis ["aspnet-x64", "aspnet-x86", "iis-asp-x64", "iis-asp-pure", "iis-asp-x86", "iis-nfx-x64", "iis-nfx-pure", "iis-nfx-x86"]
+    y-axis "Image Size (MB)" 0 --> 1800
+    bar [613, 1110, 1240, 1240, 1230, 1720, 1720, 1720]
+    line [610, 706, 722, 619, 715, 728, 625, 727]
+```
+
+*(Note: For the two new `-pure` flavours, the `v2.2.1` bar shows the corresponding `v2.2.1` hybrid x64 flavour they replace for pure 64-bit workloads.)*
+
+### Root-Cause Audit of `v2.2.1` Bloat
+
+Inspecting the live `v2.2.1` container filesystems and Docker layers revealed four distinct sources of unnecessary disk footprint:
+
+1. **DISM / CBS / `WinSxS` / `SoftwareDistribution` Servicing Overhead (~300–550 MB per FoD image):** Running `DISM /Online /Add-Capability` directly in the final image left behind hundreds of megabytes of `C:\Windows\WinSxS` component manifests and hardlink backups, `SoftwareDistribution\Download` Windows Update caches, `CbsTemp`, and CBS/DISM logs. Diffing a clean `nanoserver:ltsc2025` image against a fully serviced FoD container showed that the **actual runtime file payload** is only **~6.6–7.3 MB** for IIS-only, **~84.1 MB** for WOWSupport, and **~89.8–90.5 MB** for IIS + WOWSupport, plus **357 KB – 2.89 MB** of registry deltas.
+2. **Untrimmed Dual-Bitness `.NET Framework 4.8.1` (~475 MB in `iis-netfx-*`):** Copying all of `C:\Windows\Microsoft.NET` from Server Core pulled in both `Framework` (32-bit) and `Framework64` (64-bit), both `GAC_32` and `GAC_64`, `NativeImages` NGEN caches, unused Server Core PowerShell / ServerManager / WPF / tooling directories, duplicate byte-identical DLL copies between `Framework[64]\v4.0.30319` and `assembly\GAC_*`, and leftover `C:\Windows\Temp\iis_*_old` folders from in-container swaps.
+3. **Redundant `.NET 11` Runtime Download & Unneeded WoW64 on Pure-x64 IIS Hosts:** `aspnetcore-runtime-11.0.0-win-*.zip` was verified to be a **strict superset** of `dotnet-runtime-11.0.0-win-*.zip` (0 missing files), making the separate `dotnet-runtime` download unnecessary. Meanwhile, pure 64-bit IIS workloads had to carry ~103 MB of `WOWSupport` + `wow64_runtimes` solely because only hybrid x64 IIS images existed.
+4. **Windows `RUN` Layer Hive Overhead (~9–10 MB per extra `RUN` step):** Separate `COPY` into `C:\install` + `RUN` move steps (`wow64_runtimes`, `iis_service_monitor.exe`, `mkdir C:\Temp`) each committed a fresh Windows registry/metadata layer delta.
+
+### Multi-Stage Transplant & Trimming Pipeline
+
+```mermaid
+flowchart LR
+    subgraph S1["Stage 1: fod-builder (DISCARDED)"]
+        B1["nanoserver:ltsc2025"] --> B2["fod_transplant snapshot<br/>(FS + Registry baseline)"]
+        B2 --> B3["DISM /Online /Add-Capability<br/>(IIS / WOWSupport + Updates)"]
+        B3 --> B4["ResolvePendingTransactions<br/>+ stop TrustedInstaller/wuauserv<br/>+ clean CBS/DISM/SoftwareDist"]
+        B4 --> B5["fod_transplant export<br/>-> /fod_stage + reg_delta.bin"]
+    end
+
+    subgraph S2["Stage 2: netfx-source (iis-netfx only, DISCARDED)"]
+        N1["servercore:ltsc2025<br/>(.NET Framework 4.8.1)"] --> N2["trim_netfx.ps1<br/>Single-bitness + drop NativeImages<br/>+ keep 6 compilation DLLs<br/>+ 210 relative NTFS symlinks"]
+    end
+
+    subgraph S3["Final Stage: Clean Runtime Image (610 - 728 MB)"]
+        F1["Clean nanoserver:ltsc2025<br/>(486 MB, zero WinSxS bloat)"]
+        B5 -- "COPY 7 - 90 MB files<br/>+ 0.36 - 2.9 MB reg_delta" --> F1
+        N2 -- "COPY 107 - 114 MB<br/>trimmed Microsoft.NET" --> F1
+        F1 --> F2["Direct COPY:<br/>wow64_runtimes -> SysWOW64<br/>iis_service_monitor.exe -> C:\"]
+        F2 --> F3["Single consolidated RUN:<br/>fod_transplant apply<br/>+ .NET 11 / ANCM / IIS ACLs<br/>+ install_sta_shim + C:\Temp<br/>+ remove C:\install"]
+    end
+```
+
+### Key Optimization Techniques Implemented
+
+1. **Multi-Stage FoD Transplant with Live Windows Updates (`sta-shim/fod_transplant.cpp`):**
+   - Keeps Microsoft's online `DISM /Add-Capability` flow (including live Windows Updates and security patches) inside an intermediate `fod-builder` stage, drains `pending.xml` via `DISM /Online /Get-Capabilities`, stops `TrustedInstaller`/`wuauserv`, and cleans CBS/DISM/SoftwareDistribution caches in-layer.
+   - `fod_transplant.exe` (native C++17 with `/guard:cf`) snapshots the clean Nano Server filesystem + `HKLM` hives (`SYSTEM`, `SOFTWARE`) before DISM, exports only added/modified runtime files (excluding `WinSxS`, `servicing`, `Logs`, `SoftwareDistribution`, `CbsTemp`, `Temp`) and a compact binary registry delta (`reg_delta.bin`), and replays the registry delta in the clean final stage.
+   - Because `COPY --from=fod-builder` resets NTFS ACLs on newly copied IIS directories, all six IIS Dockerfiles explicitly restore the exact Server/Nano IIS directory ACLs via `icacls` (`C:\inetpub`, `C:\inetpub\temp\apppools`, `C:\Windows\System32\inetsrv\config`, `C:\Windows\System32\inetsrv\config\schema`, `C:\inetpub\wwwroot`, and `C:\inetpub\wwwroot\logs`).
+2. **Aggressive Single-Bitness `.NET Framework 4.8.1` Trimming & Relative NTFS Symlinks (`sta-shim/trim_netfx.ps1`):**
+   - Retains only the target architecture (`Framework64` + `GAC_64` for x64; `Framework` + `GAC_32` for x86) plus `GAC_MSIL`.
+   - Removes `NativeImages` NGEN caches and unused Server Core / PowerShell / ServerManager / WPF / GUI / tooling assemblies, while explicitly preserving the **6 small assemblies required by `System.Web.Compilation`** (`Microsoft.Build.Framework`, `Microsoft.Build.Utilities.v4.0`, `Microsoft.Build.Tasks.v4.0`, `Accessibility`, `System.Data.Services.Design`, `System.Drawing.Design`) so dynamic `.aspx` compilation continues to work out of the box.
+   - Deduplicates byte-identical assemblies shared between `Framework[64]\v4.0.30319` and `assembly\GAC_*` using **210 relative NTFS symbolic links** (while keeping `mscorlib.dll` as a real file for CLR startup safety), reclaiming **~62.6 MB** on top of single-bitness trimming. Final `C:\Windows\Microsoft.NET` payload is **107–114 MB** (down from ~475 MB).
+   - Eliminates leftover `C:\Windows\Temp\iis_*_old` directories by excluding `inetsrv` from the `fod-builder` transplant in `iis-netfx-*` so Server Core's `.NET`-integrated `inetsrv` copies directly into place.
+3. **New Pure-x64 IIS Flavours (`nanoserver-iis-aspnet-x64-pure` & `nanoserver-iis-netfx-x64-pure`):**
+   - Preserves `iis-aspnet-x64` and `iis-netfx-x64` as hybrid x64 + WoW64 images for applications that launch 32-bit helper processes, while adding dedicated pure-x64 IIS flavours without `Microsoft.NanoServer.Datacenter.WOWSupport` or `wow64_runtimes` — saving an additional **~103 MB** (**619 MB** and **625 MB**).
+4. **Single-Archive `.NET 11` Runtime:**
+   - Removes the redundant `dotnet-runtime-11.0.0-win-*.zip` download (since `aspnetcore-runtime-11.0.0-win-*.zip` already contains the complete `Microsoft.NETCore.App` shared framework). Keeps `Microsoft.NETCore.App` diagnostic files intact because `Microsoft.NETCore.App.deps.json` references them.
+5. **Direct `COPY` & Single Consolidated `RUN` Layer:**
+   - Copies all 8 `wow64_runtimes` DLLs directly into `C:\Windows\SysWOW64\` and `iis_service_monitor.exe` directly into `C:\`, and merges registry replay, runtime setup, IIS/ANCM/ACL configuration, `C:\Temp` creation, STA shim installation, and `C:\install` cleanup into a single `RUN` layer.
+
+### Final Image Layer Breakdown (Measured via `docker history`)
+
+| Flavour | Base OS | FoD Files | `reg_delta` | `wow64_runtimes` | Trimmed `.NET 4.8.1` / `inetsrv` | Consolidated `RUN` (incl. `.NET 11`) | Total |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `:aspnet-x64` | 486 MB | — | — | — | — | 122 MB (+1.4 MB shim) | **610 MB** |
+| `:aspnet-x86` | 486 MB | 84.1 MB | 2.79 MB | 13.2 MB | — | 118 MB (+1.4 MB shim) | **706 MB** |
+| `:iis-aspnet-x64-pure` | 486 MB | 7.31 MB | 0.36 MB | — | 0.84 MB (ANCM) | 122 MB (+1.6 MB shim/mon) | **619 MB** |
+| `:iis-aspnet-x64` | 486 MB | 90.5 MB | 2.89 MB | 13.2 MB | 0.84 MB (ANCM) | 126 MB (+1.6 MB shim/mon) | **722 MB** |
+| `:iis-aspnet-x86` | 486 MB | 90.5 MB | 2.89 MB | 13.2 MB | 1.50 MB (ANCM) | 118 MB (+1.6 MB shim/mon) | **715 MB** |
+| `:iis-netfx-x64-pure` | 486 MB | 6.59 MB | 0.36 MB | — | 124.7 MB | 5.57 MB (+1.6 MB shim/mon) | **625 MB** |
+| `:iis-netfx-x64` | 486 MB | 89.8 MB | 2.89 MB | 13.2 MB | 124.7 MB | 9.60 MB (+1.6 MB shim/mon) | **728 MB** |
+| `:iis-netfx-x86` | 486 MB | 89.8 MB | 2.89 MB | 13.2 MB | 123.4 MB | 9.37 MB (+1.6 MB shim/mon) | **727 MB** |
+
+### End-to-End Validation Coverage
+
+All eight optimized images were verified end-to-end on Windows Docker (`desktop-windows`):
+
+- **Build & Tooling Regression:** `sta-shim\build_shim.ps1` (88/88 payload SHA-256 syncs across all 8 flavours), `sta-shim\tests\test_helpers.ps1` (0 failures across installer/monitor/hook regressions), and `sta-shim\tests\test_scripts.ps1` (262/262 checks).
+- **COM/STA & Live HTTP Suite (All 8 Flavours):** `NativeShimRegression.exe --require-shim` + all 4 COM/STA toggle modes + live `HealthApi` `GET /health` (`200 {"status":"Healthy"}`) passed on **8/8** images; live dynamic `.aspx` compilation (`System.Web.Compilation`) passed on all **3/3** `iis-netfx-*` flavours (`Is64BitProcess=True` on x64/pure, `False` on x86).
+- **IIS Runtime Qualification (All 6 IIS Flavours):** `sta-shim\tests\qualify_iis_runtime.ps1` passed **24/24** checks across all 6 IIS images (default HTTP 200 startup, `W3SVC` stop ➡️ monitor exit 1, and `WAS` host loss ➡️ monitor exit 1).
+- **Real-World Downstream Workloads:**
+  - **`WkHtmlToX` (`NanoApi` on `:aspnet-x64` Kestrel, 653 MB app image):** Live `/health` (`200 Healthy`), **5/5 sequential** `/pdf` renders in a single native session (`WH_GETMESSAGE` hook path), and **10/10 concurrent** `/pdf` renders — all returning `200` with valid `%PDF-1.4` (5,438+ bytes).
+  - **`AdaskoTheBeAsT.YaraX` (`WebApi` on `:aspnet-x64` Kestrel, 661 MB app image, Rust `yara_x_capi.dll`):** Live `/health/live` & `/health/ready` (`200 Healthy`), `/api/v1/yarax/rules` & `/rules/status`, clean + marker matches on `/api/v1/yarax/scan/bytes` and temp-file-spilled `/api/v1/yarax/scan` under `ContainerUser` (`C:\app\temp`), and `/api/v1/diagnostics` (`initialized=2, faulted=0`).
+  - **`AhuNew` Standalone Vendor WebApis (`Vendor.ContainerSmoke` on `:aspnet-x86`, 714–786 MB app images):** **32/32 vendors** (**241/241** calculation oracle cases) passed across VB6 (`msvbvm60.dll`), Jet 4.0 OLEDB, MSXML3/4, VC++ 10.0 / ATL / MFC 10.0, Borland Delphi 7 STA COM & native Delphi, 32-bit PowerBASIC TLS, Compaq Visual Fortran, SQLite, native C++ DLL/EXE, and managed ports.
+  - **`AhuNew` Multi-Vendor IIS Host (all 32 IIS AppPools on `:iis-aspnet-x86`, 1.42 GB combined image):** Built cleanly with `ApplicationPoolIdentity` + `loadUserProfile:true` + OutOfProcess ANCM v2; **32/32 hosted IIS sub-applications** (**241/241** oracle calculations) passed live against the running container.
 
 ---
 
@@ -138,10 +269,10 @@ Every folder is cleanly separated into three parts:
    - Uses `.dockerignore` to ignore `HealthApi\` and `Tests\` so application or test changes never trigger a base image rebuild.
 2. 🚀 **Part 2 — Sample `HealthApi` Container (`<folder>\HealthApi\Dockerfile`)**
    - Compiles `HealthApi.csproj` using `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025` as a multi-stage build step.
-   - Layers the published output onto the exact `v2.2.1` base tag for that flavour.
+   - Layers the published output onto the exact `v3.0.0` base tag for that flavour.
    - Serves `GET /health` ➡️ `200 OK` `{"status":"Healthy"}`.
 3. 🧪 **Part 3 — Self-Contained COM & STA Test Suite (`<folder>\Tests\Dockerfile`)**
-   - Contains C++ ATL COM server source (`Tests\src\NativeCOM\`), native lifetime-probe source (`Tests\src\NativeLifetimeProbe\`), prebuilt fixtures (`Tests\native\`), and the managed suite (`Tests\AdaskoTheBeAsT.Interop.COM.Test\`). The managed library is the `AdaskoTheBeAsT.Interop.COM` 5.0.0 NuGet package, not source in `Tests\src`.
+   - Contains C++ ATL COM server source (`Tests\src\NativeCOM\`), native lifetime-probe source (`Tests\src\NativeLifetimeProbe\`), prebuilt fixtures (`Tests\native\`), and the managed suite (`Tests\AdaskoTheBeAsT.Interop.COM.Test\`). The managed library is the `AdaskoTheBeAsT.Interop.COM` 5.1.0 NuGet package, not source in `Tests\src`.
    - Runs `NativeShimRegression.exe --require-shim` in a fresh process before the managed modes. Its shared source is `sta-shim\tests\native_regression.cpp`; normal `user32.dll` imports avoid managed interception and report final call targets.
    - Runs the suite on the same exact base tag across all 4 STA shim toggle modes (`Default`, `OS-Level STA Shim Only`, `Library In-Process STA Shim Only`, and `Both Disabled + Runtime Toggle`).
 
@@ -160,7 +291,7 @@ Each flavour uses the same simple PowerShell (`.ps1`) scripts:
 
 ### 1️⃣ Base Host Container (run from `<folder>\` or root `.\go.ps1` / `.\push.ps1`)
 
-- 🔨 **`go.ps1`** — Build the reusable base host image (running root `.\go.ps1` first builds the shim and native test fixtures, then builds all 6 flavours). These images require a Windows Docker engine. If Docker Desktop has a `desktop-windows` context, select it for the current PowerShell session with `$env:DOCKER_CONTEXT = 'desktop-windows'`.
+- 🔨 **`go.ps1`** — Build the reusable base host image (running root `.\go.ps1` first builds the shim, `fod_transplant.exe`, and native test fixtures, then builds all 8 flavours). These images require a Windows Docker engine. If Docker Desktop has a `desktop-windows` context, select it for the current PowerShell session with `$env:DOCKER_CONTEXT = 'desktop-windows'`.
 
   ```powershell
   docker build -t adaskothebeast/nanoserver:<flavour> .
@@ -217,50 +348,70 @@ If you haven't run root `.\go.ps1`, run `.\sta-shim\build_shim.ps1` from the rep
 
 ## 🐳 Docker Hub Tags (`adaskothebeast/nanoserver`)
 
-Each `push.ps1` tags and pushes a floating flavour tag plus exact, minor, and major version tags with the container revision suffix (`-v2.2.1`, `-v2.2`, `-v2`). The examples below show what the scripts are configured to push, not which tags are already published.
+Each `push.ps1` tags and pushes a floating flavour tag plus exact, minor, and major version tags with the container revision suffix (`-v3.0.0`, `-v3.0`, `-v3`). The examples below show what the scripts are configured to push, not which tags are already published.
 
-To bump the 3-tier version tags (`x.x.x`, `x.x`, and `x`) across all 6 subfolder `push.ps1` files at once, run **`set-version.ps1`**:
+To bump the 3-tier version tags (`x.x.x`, `x.x`, and `x`) across all 8 subfolder `push.ps1` files at once, run **`set-version.ps1`**:
 
 ```powershell
-# Updates all 6 push.ps1 files (both tag and push lines) to -v2.2.1, -v2.2, and -v2
-.\set-version.ps1 -Version 2.2.1
+# Updates all 8 push.ps1 files (both tag and push lines) to -v3.0.0, -v3.0, and -v3
+.\set-version.ps1 -Version 3.0.0
 
 # Optional: also set the .NET runtime version in Dockerfiles & push.ps1 files
-.\set-version.ps1 -Version 2.2.1 -DotNetVersion 11.0.0
+.\set-version.ps1 -Version 3.0.0 -DotNetVersion 11.0.0
 ```
 
 - **ASP.NET Core 11 (`x86` Kestrel):**
   - `adaskothebeast/nanoserver:aspnet-x86`
-  - `adaskothebeast/nanoserver:aspnet-x86-11.0.0-ltsc2025-v2.2.1`
-  - `adaskothebeast/nanoserver:aspnet-x86-11.0-ltsc2025-v2.2`
-  - `adaskothebeast/nanoserver:aspnet-x86-11-ltsc2025-v2`
+  - `adaskothebeast/nanoserver:aspnet-x86-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:aspnet-x86-11.0-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:aspnet-x86-11-ltsc2025-v3`
 - **ASP.NET Core 11 (`x64` Kestrel):**
   - `adaskothebeast/nanoserver:aspnet-x64`
-  - `adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v2.2.1`
-  - `adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v2.2`
-  - `adaskothebeast/nanoserver:aspnet-x64-11-ltsc2025-v2`
+  - `adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:aspnet-x64-11-ltsc2025-v3`
 - **IIS 10 + ASP.NET Core 11 (`x86` OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x86`
-  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0.0-ltsc2025-v2.2.1`
-  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0-ltsc2025-v2.2`
-  - `adaskothebeast/nanoserver:iis-aspnet-x86-11-ltsc2025-v2`
-- **IIS 10 + ASP.NET Core 11 (`x64` InProcess / OutOfProcess):**
+  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x86-11-ltsc2025-v3`
+- **IIS 10 + ASP.NET Core 11 (`x64` Hybrid w/ WoW64, InProcess / OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x64`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0.0-ltsc2025-v2.2.1`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0-ltsc2025-v2.2`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-11-ltsc2025-v2`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-11-ltsc2025-v3`
+- **IIS 10 + ASP.NET Core 11 (`x64` Pure, no WoW64, InProcess / OutOfProcess):**
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-pure`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11.0-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11-ltsc2025-v3`
 - **IIS 10 + .NET Framework 4.8.1 (`x86`):**
   - `adaskothebeast/nanoserver:iis-netfx-x86`
-  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8.1-ltsc2025-v2.2.1`
-  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8-ltsc2025-v2.2`
-  - `adaskothebeast/nanoserver:iis-netfx-x86-4-ltsc2025-v2`
-- **IIS 10 + .NET Framework 4.8.1 (`x64`):**
+  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8.1-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x86-4-ltsc2025-v3`
+- **IIS 10 + .NET Framework 4.8.1 (`x64` Hybrid w/ WoW64):**
   - `adaskothebeast/nanoserver:iis-netfx-x64`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v2.2.1`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8-ltsc2025-v2.2`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-4-ltsc2025-v2`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-4-ltsc2025-v3`
+- **IIS 10 + .NET Framework 4.8.1 (`x64` Pure, no WoW64):**
+  - `adaskothebeast/nanoserver:iis-netfx-x64-pure`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4.8.1-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4.8-ltsc2025-v3.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4-ltsc2025-v3`
 
 ---
+
+## What's New in `v3.0.0`
+
+**Major image size optimization across the entire Nano Server 2025 portfolio (404 MB – 1,095 MB saved per image, -36.4% to -63.7%) plus two new pure-x64 IIS flavours.** Every flavour now fits between **610 MB and 728 MB** while keeping online Windows Updates, IIS security ACLs, COM/STA support, live `.aspx` compilation, and full 32-bit compatibility intact.
+
+- **Multi-stage FoD file + registry delta transplant (`fod_transplant.exe`):** Installs `Microsoft.NanoServer.IIS` and/or `WOWSupport` with online Windows Updates in a disposable `fod-builder` stage, finishes CBS servicing, cleans servicing caches, and transplants only the minimal runtime files + `HKLM` registry delta into a clean `nanoserver:ltsc2025` final stage (saving ~300–550 MB of `WinSxS`/`SoftwareDistribution` overhead per image).
+- **Aggressive single-bitness `.NET Framework 4.8.1` trimming + NTFS symlink deduplication:** Trims `C:\Windows\Microsoft.NET` from ~475 MB down to **107–114 MB** by keeping only the target architecture (`Framework` + `GAC_32` for x86; `Framework64` + `GAC_64` for x64) plus `GAC_MSIL`, preserving the 6 MSBuild/Design assemblies required by `System.Web.Compilation`, and deduplicating 210 identical `Framework`/`GAC` DLLs via relative NTFS symlinks (saving 62.6 MB while keeping `mscorlib.dll` real).
+- **Two new pure-x64 IIS flavours (`:iis-aspnet-x64-pure` at 619 MB and `:iis-netfx-x64-pure` at 625 MB):** Drop `WOWSupport` and `wow64_runtimes` (~103 MB) for pure 64-bit IIS workloads, while keeping `:iis-aspnet-x64` (722 MB) and `:iis-netfx-x64` (728 MB) as hybrid x64 images with WoW64.
+- **Single-archive `.NET 11` runtime & layer consolidation:** Removed the redundant `dotnet-runtime` zip download (`aspnetcore-runtime-11.0.0` is a strict superset) and collapsed setup into a single `RUN` layer across all 8 Dockerfiles.
+- **Full qualification:** 8/8 base images passed `NativeShimRegression`, 4-mode COM/STA tests, and `HealthApi`; 3/3 `.NET Framework` images passed live dynamic `.aspx` compilation; 6/6 IIS images passed `qualify_iis_runtime.ps1` (24/24 checks); and downstream validation passed 100% across `WkHtmlToX` (`:aspnet-x64`), `AdaskoTheBeAsT.YaraX` (`:aspnet-x64`), and all **32/32** `AhuNew` legacy vendor engines (241/241 oracle cases both standalone on `:aspnet-x86` and combined in IIS on `:iis-aspnet-x86`). See [Image Size Optimization Architecture & Measured Results](#-image-size-optimization-architecture--measured-results) for full tables and diagrams.
 
 ## What's New in `v2.2.1`
 

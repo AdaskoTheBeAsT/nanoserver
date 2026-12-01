@@ -6,6 +6,57 @@ applications, and build tooling.
 Versions below identify the repository and container revision, not the bundled
 .NET runtime version.
 
+## 3.0.0
+
+### Added
+
+- Two new pure-x64 IIS flavours without WoW64 (`nanoserver-iis-aspnet-x64-pure`
+  at **619 MB** and `nanoserver-iis-netfx-x64-pure` at **625 MB**), complementing
+  the existing hybrid x64 IIS flavours (`:iis-aspnet-x64` and `:iis-netfx-x64`).
+- Multi-stage Features on Demand transplant utility (`sta-shim/fod_transplant.cpp`
+  / `fod_transplant.exe`) that snapshots a clean Nano Server, completes online
+  DISM + Windows Update servicing in a disposable `fod-builder` stage, exports
+  only runtime file and binary `HKLM` registry deltas, replays them into a clean
+  `nanoserver:ltsc2025` final stage, and restores exact IIS directory ACLs.
+
+### Changed
+
+- Reduced all WoW64 and IIS container image sizes by **404 MB to 1,095 MB**
+  (**-36.4% to -63.7%**), bringing all 8 flavours to **610 MB – 728 MB**:
+  - `:aspnet-x64`: 613 MB -> **610 MB**
+  - `:aspnet-x86`: 1.11 GB -> **706 MB**
+  - `:iis-aspnet-x64` (hybrid): 1.24 GB -> **722 MB**
+  - `:iis-aspnet-x64-pure` (new): **619 MB**
+  - `:iis-aspnet-x86`: 1.23 GB -> **715 MB**
+  - `:iis-netfx-x64` (hybrid): 1.72 GB -> **728 MB**
+  - `:iis-netfx-x64-pure` (new): **625 MB**
+  - `:iis-netfx-x86`: 1.72 GB -> **727 MB**
+- Trimmed `.NET Framework 4.8.1` (`iis-netfx-*`) from ~475 MB to **107–114 MB**
+  using single-bitness extraction (`Framework` + `GAC_32` for x86;
+  `Framework64` + `GAC_64` for x64) plus `GAC_MSIL`, preserving the 6 MSBuild /
+  Design assemblies needed by `System.Web.Compilation`, and deduplicating 210
+  identical `Framework`/`GAC` DLLs with relative NTFS symlinks (keeping
+  `mscorlib.dll` real).
+- Removed the redundant `dotnet-runtime-11.0.0` archive download
+  (`aspnetcore-runtime-11.0.0` is a strict superset) and consolidated setup into
+  a single `RUN` layer across all 8 Dockerfiles.
+- Updated all 8 `Tests` suites to `AdaskoTheBeAsT.Interop.COM` `5.1.0`.
+- Set all 8 flavour `push.ps1` scripts, `Tests`/`HealthApi` `BASE_IMAGE`
+  defaults, and script regression checks to `v3.0.0`, `v3.0`, and `v3`.
+  Bundled .NET / ASP.NET Core `11.0.0` and .NET Framework `4.8.1` versions are
+  unchanged.
+
+### Qualification
+
+- 8/8 base images passed `NativeShimRegression`, all 4 COM/STA shim toggle
+  modes, and `HealthApi` (`GET /health` -> `200 Healthy`).
+- 3/3 `.NET Framework 4.8.1` IIS images passed live dynamic `.aspx` compilation.
+- 6/6 IIS images passed `sta-shim/tests/qualify_iis_runtime.ps1` (24/24 checks).
+- Real-world downstream validation passed 100%: `WkHtmlToX` (`:aspnet-x64`),
+  `AdaskoTheBeAsT.YaraX` (`:aspnet-x64`), and all 32/32 `AhuNew` legacy x86
+  vendor engines (241/241 oracle cases both standalone on `:aspnet-x86` and all
+  32 hosted together in IIS on `:iis-aspnet-x86`).
+
 ## 2.2.1
 
 ### Fixed

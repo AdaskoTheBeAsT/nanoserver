@@ -46,12 +46,14 @@ $vMajor = "$($vParts[0])"
 $repoRoot = $PSScriptRoot
 
 $flavours = @(
-    @{ Folder = "nanoserver-aspnet-x86";     Tag = "aspnet-x86";     IsNetFx = $false },
-    @{ Folder = "nanoserver-aspnet-x64";     Tag = "aspnet-x64";     IsNetFx = $false },
-    @{ Folder = "nanoserver-iis-aspnet-x64"; Tag = "iis-aspnet-x64"; IsNetFx = $false },
-    @{ Folder = "nanoserver-iis-aspnet-x86"; Tag = "iis-aspnet-x86"; IsNetFx = $false },
-    @{ Folder = "nanoserver-iis-netfx-x64";  Tag = "iis-netfx-x64";  IsNetFx = $true  },
-    @{ Folder = "nanoserver-iis-netfx-x86";  Tag = "iis-netfx-x86";  IsNetFx = $true  }
+    @{ Folder = "nanoserver-aspnet-x86";          Tag = "aspnet-x86";          IsNetFx = $false },
+    @{ Folder = "nanoserver-aspnet-x64";          Tag = "aspnet-x64";          IsNetFx = $false },
+    @{ Folder = "nanoserver-iis-aspnet-x64";      Tag = "iis-aspnet-x64";      IsNetFx = $false },
+    @{ Folder = "nanoserver-iis-aspnet-x64-pure"; Tag = "iis-aspnet-x64-pure"; IsNetFx = $false },
+    @{ Folder = "nanoserver-iis-aspnet-x86";      Tag = "iis-aspnet-x86";      IsNetFx = $false },
+    @{ Folder = "nanoserver-iis-netfx-x64";       Tag = "iis-netfx-x64";       IsNetFx = $true  },
+    @{ Folder = "nanoserver-iis-netfx-x64-pure";  Tag = "iis-netfx-x64-pure";  IsNetFx = $true  },
+    @{ Folder = "nanoserver-iis-netfx-x86";       Tag = "iis-netfx-x86";       IsNetFx = $true  }
 )
 
 foreach ($f in $flavours) {

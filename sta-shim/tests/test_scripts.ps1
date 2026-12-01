@@ -27,8 +27,13 @@ function Invoke-Batch([string]$Path) {
 
 $flavours = @(
     "nanoserver-aspnet-x64", "nanoserver-aspnet-x86",
-    "nanoserver-iis-aspnet-x64", "nanoserver-iis-aspnet-x86",
-    "nanoserver-iis-netfx-x64", "nanoserver-iis-netfx-x86"
+    "nanoserver-iis-aspnet-x64", "nanoserver-iis-aspnet-x64-pure", "nanoserver-iis-aspnet-x86",
+    "nanoserver-iis-netfx-x64", "nanoserver-iis-netfx-x64-pure", "nanoserver-iis-netfx-x86"
+)
+$pureX64Flavours = @(
+    "nanoserver-aspnet-x64",
+    "nanoserver-iis-aspnet-x64-pure",
+    "nanoserver-iis-netfx-x64-pure"
 )
 $savedDism = $env:FAKE_DISM_CODE
 $savedNative = $env:FAKE_NATIVE_CODE
@@ -41,7 +46,7 @@ try {
         $sampleDockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\HealthApi\Dockerfile") -Raw
         $base = $flavour.Substring("nanoserver-".Length)
         $runtime = if ($base -like "iis-netfx-*") { "4.8.1" } else { "11.0.0" }
-        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v2.2.1"
+        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v3.0.0"
         Assert-Check "R16_${flavour}_candidate_base_override" (
             $testDockerfile -cmatch "(?m)^$([regex]::Escape($baseArg))\r?$" -and
             $testDockerfile.Contains('FROM ${BASE_IMAGE}') -and
@@ -57,6 +62,9 @@ try {
         if (Test-Path -LiteralPath $source) {
             $body = Get-Content -LiteralPath $source -Raw
             $capabilities = [regex]::Matches($body, '(?m)^call :AddCap ').Count
+            if ($flavour -in $pureX64Flavours) {
+                Assert-Check "R17_${flavour}_no_wow64_capability" (-not $body.Contains("WOWSupport"))
+            }
             # Keep all batch control flow; replace only the external DISM call.
             $mocked = [regex]::Replace($body, '(?m)^DISM[^\r\n]*', 'cmd.exe /d /c exit %FAKE_DISM_CODE%')
             if ($mocked -eq $body) { throw "No DISM call replaced in $source" }
@@ -124,17 +132,38 @@ exit /b 0
         }
 
         $dockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\Dockerfile") -Raw
-        if ($flavour -ne "nanoserver-aspnet-x64") {
+        if ($flavour -in $pureX64Flavours) {
+            Assert-Check "R17_${flavour}_pure_x64_no_wow64_flag" (-not $dockerfile.Contains("--require-wow64"))
+            Assert-Check "R17_${flavour}_pure_x64_no_wow64_runtimes" (-not $dockerfile.Contains("wow64_runtimes"))
+        } else {
             Assert-Check "R11_${flavour}_wow64_marker" ($dockerfile.Contains("SysWOW64\ntdll.dll"))
             Assert-Check "R02_${flavour}_requires_wow64" ($dockerfile.Contains("--require-wow64"))
-            Assert-Check "R02_${flavour}_copies_wow64_runtimes" ($dockerfile.Contains('COPY --from=installer ["C:/wow64_runtimes/", "C:/install/sta-shim/"]'))
+            Assert-Check "R02_${flavour}_copies_wow64_runtimes" ($dockerfile.Contains('COPY --from=installer ["C:/wow64_runtimes/", "C:/Windows/SysWOW64/"]'))
+        }
+        if ($flavour -ne "nanoserver-aspnet-x64") {
+            Assert-Check "R17_${flavour}_fod_transplant_pipeline" (
+                $dockerfile.Contains("fod_transplant.exe snapshot") -and
+                $dockerfile.Contains("fod_transplant.exe extract") -and
+                $dockerfile.Contains("fod_transplant.exe apply"))
+        }
+        if ($flavour.Contains("-aspnet-")) {
+            Assert-Check "R17_${flavour}_single_aspnetcore_zip" (
+                $dockerfile.Contains("aspnetcore-runtime-") -and
+                -not $dockerfile.Contains("dotnet-runtime-"))
         }
         if ($flavour.Contains("-netfx-")) {
             $copy = $dockerfile.IndexOf("COPY --from=installer")
-            $wow = $dockerfile.IndexOf("SysWOW64\ntdll.dll")
             $iis = $dockerfile.IndexOf("appcmd.exe")
             Assert-Check "R11_${flavour}_markers_before_servercore_copy" (
-                $copy -gt 0 -and $wow -gt 0 -and $iis -gt 0 -and $wow -lt $copy -and $iis -lt $copy)
+                $copy -gt 0 -and $iis -gt 0 -and $iis -lt $copy)
+            if ($flavour -notin $pureX64Flavours) {
+                $wow = $dockerfile.IndexOf("SysWOW64\ntdll.dll")
+                Assert-Check "R11_${flavour}_wow64_marker_before_servercore_copy" (
+                    $wow -gt 0 -and $wow -lt $copy)
+            }
+            Assert-Check "R17_${flavour}_trimmed_netfx_stage" (
+                $dockerfile.Contains("trim_netfx.ps1") -and
+                $dockerfile.Contains('COPY --from=installer ["C:/netfx_trimmed/", "C:/Windows/Microsoft.NET/"]'))
         }
         if ($flavour.Contains("-iis-")) {
             Assert-Check "R14_${flavour}_foreground_monitor" (
@@ -150,7 +179,7 @@ exit /b 0
     foreach ($flavour in $flavours) {
         $folder = Join-Path $publish $flavour
         New-Item -ItemType Directory -Path $folder | Out-Null
-        Set-Content -LiteralPath (Join-Path $folder "Dockerfile") -Value "ARG DOTNET_VERSION=10.0.14"
+        Set-Content -LiteralPath (Join-Path $folder "Dockerfile") -Value "ARG DOTNET_VERSION=11.0.0"
         Set-Content -LiteralPath (Join-Path $folder "push.ps1") -Value "# Replaced by the real version updater"
     }
     $mock = @'
@@ -175,7 +204,7 @@ Remove-Variable -Name LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue
     Assert-Check "R13_fresh_session_mocked_publish" ($publishExit -eq 0)
     $callsPath = Join-Path $publish "calls.log"
     $calls = if (Test-Path -LiteralPath $callsPath) { @(Get-Content -LiteralPath $callsPath) } else { @() }
-    Assert-Check "R13_all_six_flavours_reached" ($calls.Count -eq 42)
+    Assert-Check "R13_all_eight_flavours_reached" ($calls.Count -eq (7 * $flavours.Count))
     foreach ($flavour in $flavours) {
         $content = Get-Content -LiteralPath (Join-Path $publish "$flavour\push.ps1") -Raw
         Assert-Check "version_${flavour}_1_8_0" ($content.Contains("-ltsc2025-v1.8.0") -and

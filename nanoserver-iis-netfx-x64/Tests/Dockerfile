@@ -1,5 +1,5 @@
 # escape=`
-ARG BASE_IMAGE=adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v2.2.1
+ARG BASE_IMAGE=adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v3.0.0
 FROM mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025 AS build
 
 SHELL ["cmd", "/S", "/C"]

@@ -14,8 +14,10 @@ $flavours = @(
     "nanoserver-aspnet-x86",
     "nanoserver-aspnet-x64",
     "nanoserver-iis-aspnet-x64",
+    "nanoserver-iis-aspnet-x64-pure",
     "nanoserver-iis-aspnet-x86",
     "nanoserver-iis-netfx-x64",
+    "nanoserver-iis-netfx-x64-pure",
     "nanoserver-iis-netfx-x86"
 )
 
