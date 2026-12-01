@@ -189,28 +189,30 @@ struct ClipboardFormatEntry {
     std::wstring Name;
 };
 
-struct CbtHookEntry {
+struct ThreadHookEntry {
     HHOOK Handle = nullptr;
     DWORD ThreadId = 0;
+    int Kind = 0;
     HOOKPROC Proc = nullptr;
     bool Ansi = false;
 };
 
-struct CbtHookCall {
-    std::vector<CbtHookEntry> Hooks;
+struct ThreadHookCall {
+    std::vector<ThreadHookEntry> Hooks;
     size_t Next = 0;
+    int Kind = 0;
     LPARAM AnsiParam = 0;
     LPARAM WideParam = 0;
 };
 
-thread_local CbtHookCall* g_CurrentCbtCall = nullptr;
+thread_local ThreadHookCall* g_CurrentHookCall = nullptr;
 
-class ScopedCbtCall {
+class ScopedHookCall {
 public:
-    explicit ScopedCbtCall(CbtHookCall& call) : Previous(g_CurrentCbtCall) { g_CurrentCbtCall = &call; }
-    ~ScopedCbtCall() { g_CurrentCbtCall = Previous; }
+    explicit ScopedHookCall(ThreadHookCall& call) : Previous(g_CurrentHookCall) { g_CurrentHookCall = &call; }
+    ~ScopedHookCall() { g_CurrentHookCall = Previous; }
 private:
-    CbtHookCall* Previous;
+    ThreadHookCall* Previous;
 };
 
 CRITICAL_SECTION g_HookLock;
@@ -225,7 +227,7 @@ std::vector<WindowClassEntry> g_WindowClasses;
 std::vector<WindowEntry> g_Windows;
 std::vector<std::shared_ptr<ThreadMessageQueue>> g_ThreadQueues;
 std::vector<ClipboardFormatEntry> g_ClipboardFormats;
-std::vector<CbtHookEntry> g_CbtHooks;
+std::vector<ThreadHookEntry> g_ThreadHooks;
 
 std::bitset<0x4000> g_ClassAtoms;
 UINT g_NextAtom = 0;
@@ -515,8 +517,8 @@ VOID CALLBACK OnQueueThreadExit(PVOID value) {
         queue->Timers.clear();
         g_Windows.erase(std::remove_if(g_Windows.begin(), g_Windows.end(),
             [&queue](const WindowEntry& window) { return window.ThreadId == queue->ThreadId; }), g_Windows.end());
-        g_CbtHooks.erase(std::remove_if(g_CbtHooks.begin(), g_CbtHooks.end(),
-            [&queue](const CbtHookEntry& hook) { return hook.ThreadId == queue->ThreadId; }), g_CbtHooks.end());
+        g_ThreadHooks.erase(std::remove_if(g_ThreadHooks.begin(), g_ThreadHooks.end(),
+            [&queue](const ThreadHookEntry& hook) { return hook.ThreadId == queue->ThreadId; }), g_ThreadHooks.end());
         g_ThreadQueues.erase(std::remove(g_ThreadQueues.begin(), g_ThreadQueues.end(), queue), g_ThreadQueues.end());
         QueueChangedLocked(*queue);
     }
@@ -707,22 +709,32 @@ void DestroyChildWindows(HWND parent) {
     }
 }
 
-LRESULT InvokeNextCbtHook(int code, WPARAM wParam) {
-    CbtHookCall* call = g_CurrentCbtCall;
+void SnapshotThreadHooks(ThreadHookCall& call, int kind) {
+    call.Kind = kind;
+    const DWORD threadId = GetCurrentThreadId();
+    ScopedLock lock(g_WindowLock);
+    for (auto it = g_ThreadHooks.rbegin(); it != g_ThreadHooks.rend(); ++it) {
+        if (it->ThreadId == threadId && it->Kind == kind) call.Hooks.push_back(*it);
+    }
+}
+
+LRESULT InvokeNextThreadHook(int code, WPARAM wParam, LPARAM lParam) {
+    ThreadHookCall* call = g_CurrentHookCall;
     if (!call) return 0;
     while (call->Next < call->Hooks.size()) {
-        CbtHookEntry hook = call->Hooks[call->Next++];
+        ThreadHookEntry hook = call->Hooks[call->Next++];
         {
             ScopedLock lock(g_WindowLock);
-            if (std::none_of(g_CbtHooks.begin(), g_CbtHooks.end(),
-                [&hook](const CbtHookEntry& live) { return live.Handle == hook.Handle; })) continue;
+            if (std::none_of(g_ThreadHooks.begin(), g_ThreadHooks.end(),
+                [&hook](const ThreadHookEntry& live) { return live.Handle == hook.Handle; })) continue;
         }
-        return hook.Proc(code, wParam, hook.Ansi ? call->AnsiParam : call->WideParam);
+        if (call->Kind == WH_CBT) lParam = hook.Ansi ? call->AnsiParam : call->WideParam;
+        return hook.Proc(code, wParam, lParam);
     }
     return 0;
 }
 
-HHOOK InstallCbtHook(HOOKPROC proc, DWORD threadId, bool ansi) {
+HHOOK InstallThreadHook(int kind, HOOKPROC proc, DWORD threadId, bool ansi) {
     if (!proc) {
         SetLastError(ERROR_INVALID_FILTER_PROC);
         return nullptr;
@@ -732,10 +744,15 @@ HHOOK InstallCbtHook(HOOKPROC proc, DWORD threadId, bool ansi) {
         return nullptr;
     }
     if (!GetCurrentThreadQueue()) return nullptr;
-    ScopedLock lock(g_WindowLock);
-    HHOOK handle = reinterpret_cast<HHOOK>(static_cast<ULONG_PTR>(InterlockedIncrement(&g_NextHook)));
-    g_CbtHooks.push_back({handle, threadId, proc, ansi});
-    return handle;
+    try {
+        ScopedLock lock(g_WindowLock);
+        HHOOK handle = reinterpret_cast<HHOOK>(static_cast<ULONG_PTR>(InterlockedIncrement(&g_NextHook)));
+        g_ThreadHooks.push_back({handle, threadId, kind, proc, ansi});
+        return handle;
+    } catch (const std::bad_alloc&) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return nullptr;
+    }
 }
 
 bool IsClassAtom(LPCWSTR name) {
@@ -1042,19 +1059,14 @@ HWND CreateWindowCommon(
     ansiCreation.lpszClass = IsClassAtom(className) ? reinterpret_cast<LPCSTR>(className) : ansiClass.c_str();
     CBT_CREATEWNDA cbtAnsi{&ansiCreation, HWND_TOP};
     CBT_CREATEWNDW cbtWide{&creation, HWND_TOP};
-    CbtHookCall call;
-    {
-        ScopedLock lock(g_WindowLock);
-        for (auto it = g_CbtHooks.rbegin(); it != g_CbtHooks.rend(); ++it) {
-            if (it->ThreadId == GetCurrentThreadId()) call.Hooks.push_back(*it);
-        }
-    }
+    ThreadHookCall call;
+    SnapshotThreadHooks(call, WH_CBT);
     call.AnsiParam = reinterpret_cast<LPARAM>(&cbtAnsi);
     call.WideParam = reinterpret_cast<LPARAM>(&cbtWide);
     LRESULT hookResult = 0;
     {
-        ScopedCbtCall scope(call);
-        hookResult = InvokeNextCbtHook(HCBT_CREATEWND, reinterpret_cast<WPARAM>(hWnd));
+        ScopedHookCall scope(call);
+        hookResult = InvokeNextThreadHook(HCBT_CREATEWND, reinterpret_cast<WPARAM>(hWnd), 0);
     }
     if (hookResult != 0) {
         ScopedLock lock(g_WindowLock);
@@ -1231,15 +1243,29 @@ bool ValidateMessageArguments(LPMSG output, HWND filterWindow, UINT minimum, UIN
     return true;
 }
 
+void NotifyGetMessageHooks(LPMSG output, WPARAM removed) {
+    ThreadHookCall call;
+    SnapshotThreadHooks(call, WH_GETMESSAGE);
+    if (call.Hooks.empty()) return;
+
+    // The callback can post messages, inspect queue status, or retrieve another message.
+    ScopedHookCall scope(call);
+    InvokeNextThreadHook(HC_ACTION, removed, reinterpret_cast<LPARAM>(output));
+}
+
 BOOL WINAPI Shim_PeekMessageW(LPMSG output, HWND filterWindow, UINT minimum, UINT maximum, UINT removeFlags) {
     if (!ValidateMessageArguments(output, filterWindow, minimum, maximum)) return FALSE;
     auto queue = GetCurrentThreadQueue();
     if (!queue) return FALSE;
     ProcessSentMessages(queue);
     QueuedMessage message;
-    ScopedLock lock(g_WindowLock);
-    if (!TryDequeueMessageLocked(*queue, filterWindow, minimum, maximum, (removeFlags & PM_REMOVE) != 0, message)) return FALSE;
+    const WPARAM removed = removeFlags & PM_REMOVE;
+    {
+        ScopedLock lock(g_WindowLock);
+        if (!TryDequeueMessageLocked(*queue, filterWindow, minimum, maximum, removed != 0, message)) return FALSE;
+    }
     WriteMsgStruct(output, message);
+    NotifyGetMessageHooks(output, removed);
     return TRUE;
 }
 
@@ -1250,14 +1276,17 @@ BOOL WINAPI Shim_GetMessageW(LPMSG output, HWND filterWindow, UINT minimum, UINT
     for (;;) {
         ProcessSentMessages(queue);
         ULONGLONG observed = 0;
+        QueuedMessage message;
+        bool found;
         {
             ScopedLock lock(g_WindowLock);
-            QueuedMessage message;
-            if (TryDequeueMessageLocked(*queue, filterWindow, minimum, maximum, true, message)) {
-                WriteMsgStruct(output, message);
-                return message.Message == WM_QUIT ? FALSE : TRUE;
-            }
+            found = TryDequeueMessageLocked(*queue, filterWindow, minimum, maximum, true, message);
             observed = queue->ChangeCounter;
+        }
+        if (found) {
+            WriteMsgStruct(output, message);
+            NotifyGetMessageHooks(output, PM_REMOVE);
+            return message.Message == WM_QUIT ? FALSE : TRUE;
         }
         DWORD delay = INFINITE;
         {
@@ -2933,27 +2962,26 @@ BOOL WINAPI Shim_GetKeyboardState(PBYTE lpKeyState) {
 
 HHOOK WINAPI Shim_SetWindowsHookExA(int idHook, HOOKPROC lpfn, HINSTANCE hmod, DWORD dwThreadId) {
     (void)hmod;
-    if (idHook == WH_CBT) return InstallCbtHook(lpfn, dwThreadId, true);
+    if (idHook == WH_CBT || idHook == WH_GETMESSAGE) return InstallThreadHook(idHook, lpfn, dwThreadId, true);
     return reinterpret_cast<HHOOK>(static_cast<ULONG_PTR>(0x53484801u));
 }
 
 HHOOK WINAPI Shim_SetWindowsHookExW(int idHook, HOOKPROC lpfn, HINSTANCE hmod, DWORD dwThreadId) {
     (void)hmod;
-    if (idHook == WH_CBT) return InstallCbtHook(lpfn, dwThreadId, false);
+    if (idHook == WH_CBT || idHook == WH_GETMESSAGE) return InstallThreadHook(idHook, lpfn, dwThreadId, false);
     return reinterpret_cast<HHOOK>(static_cast<ULONG_PTR>(0x53484801u));
 }
 
 BOOL WINAPI Shim_UnhookWindowsHookEx(HHOOK hhk) {
     ScopedLock lock(g_WindowLock);
-    g_CbtHooks.erase(std::remove_if(g_CbtHooks.begin(), g_CbtHooks.end(),
-        [hhk](const CbtHookEntry& hook) { return hook.Handle == hhk; }), g_CbtHooks.end());
+    g_ThreadHooks.erase(std::remove_if(g_ThreadHooks.begin(), g_ThreadHooks.end(),
+        [hhk](const ThreadHookEntry& hook) { return hook.Handle == hhk; }), g_ThreadHooks.end());
     return TRUE;
 }
 
 LRESULT WINAPI Shim_CallNextHookEx(HHOOK hhk, int nCode, WPARAM wParam, LPARAM lParam) {
     (void)hhk;
-    (void)lParam;
-    return InvokeNextCbtHook(nCode, wParam);
+    return InvokeNextThreadHook(nCode, wParam, lParam);
 }
 
 // --- Static PE Forwarder Shims for user32.dll (DDE), gdi32.dll, and ole32.dll ---

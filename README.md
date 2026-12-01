@@ -2,7 +2,7 @@
 
 **Run the "impossible" .NET workloads on Windows Nano Server 2025 (`ltsc2025`).**
 
-This README describes the **`2.1.0`** build configuration. See [what's new in `2.1.0`](#whats-new-in-v210), [what changed in `2.0.0`](#whats-new-in-v200), and [what changed in `1.8.0`](#whats-new-in-v180).
+This README describes the **`2.2.1`** build configuration. See [what's new in `2.2.1`](#whats-new-in-v221), [what changed in `2.1.0`](#whats-new-in-v210), [what changed in `2.0.0`](#whats-new-in-v200), and [what changed in `1.8.0`](#whats-new-in-v180).
 
 This repository provides community-maintained, reusable **Nano Server 2025 base images** (and sample `HealthApi` apps) published to a single unified Docker Hub repository (**`adaskothebeast/nanoserver`**) for the exact .NET scenarios where Microsoft's official images normally force you onto massive **5–8 GB Windows Server Core** containers:
 
@@ -86,7 +86,11 @@ existing synthetic, non-rendering GDI convention, not geometric region operation
 bitmap reads return blank pixels, not rendered images.
 
 Current-thread `WH_CBT` creation hooks support ANSI/Unicode callbacks, chaining,
-creation veto, and MFC attachment before `WM_NCCREATE`. Global/cross-thread hooks,
+creation veto, and MFC attachment before `WM_NCCREATE`. Current-thread
+`WH_GETMESSAGE` hooks receive retrieved queue messages before `PeekMessage`
+or `GetMessage` returns, including when a peek leaves the message queued.
+This lets Qt deliver posted events across repeated wkhtmltox conversions.
+Global/cross-thread hooks,
 other CBT events, and hook-driven geometry changes are not implemented.
 `CreateDialogIndirectParamA/W` parses standard and extended templates, creates
 child controls, stores `DWLP_DLGPROC`, and dispatches `WM_INITDIALOG` after creation.
@@ -95,7 +99,8 @@ modeless lifecycle. Layout uses fixed 8-by-16 headless font metrics; menus, moda
 dialog loops, full control behavior, and interactive rendering are not provided.
 
 Real-import native regressions cover both dialog formats and ANSI/Unicode entry
-points, CBT subclassing, creation data, message results, child cleanup, and invalid
+points, CBT subclassing, `WH_GETMESSAGE` chaining and nested retrieval,
+creation data, message results, child cleanup, and invalid
 template bounds. The same fixtures run against Windows and the installed Nano shim
 in x86 and x64 processes. Plate/wheel heat-exchanger and fan duty-point calculations
 are validated by the consuming application's container smoke suite, not by
@@ -111,7 +116,7 @@ docker build -t ahu-nano-compat:local .\nanoserver-aspnet-x86
 
 Use a separate local image tag when validating application changes.
 
-The x64 Kestrel flavour includes the native STA and message-queue shim that stock Nano Server lacks. The image sizes below are historical measurements, not measurements of `2.1.0`.
+The x64 Kestrel flavour includes the native STA and message-queue shim that stock Nano Server lacks. The image sizes below are historical measurements, not measurements of `2.2.1`.
 
 | Folder | Docker Hub Tag (`adaskothebeast/nanoserver`) | Runtime | Web Server & Hosting | Bitness | Image Size | Port |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -133,12 +138,16 @@ Every folder is cleanly separated into three parts:
    - Uses `.dockerignore` to ignore `HealthApi\` and `Tests\` so application or test changes never trigger a base image rebuild.
 2. 🚀 **Part 2 — Sample `HealthApi` Container (`<folder>\HealthApi\Dockerfile`)**
    - Compiles `HealthApi.csproj` using `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025` as a multi-stage build step.
-   - Layers the published output onto `FROM adaskothebeast/nanoserver:<flavour>`.
+   - Layers the published output onto the exact `v2.2.1` base tag for that flavour.
    - Serves `GET /health` ➡️ `200 OK` `{"status":"Healthy"}`.
 3. 🧪 **Part 3 — Self-Contained COM & STA Test Suite (`<folder>\Tests\Dockerfile`)**
    - Contains C++ ATL COM server source (`Tests\src\NativeCOM\`), native lifetime-probe source (`Tests\src\NativeLifetimeProbe\`), prebuilt fixtures (`Tests\native\`), and the managed suite (`Tests\AdaskoTheBeAsT.Interop.COM.Test\`). The managed library is the `AdaskoTheBeAsT.Interop.COM` 5.0.0 NuGet package, not source in `Tests\src`.
    - Runs `NativeShimRegression.exe --require-shim` in a fresh process before the managed modes. Its shared source is `sta-shim\tests\native_regression.cpp`; normal `user32.dll` imports avoid managed interception and report final call targets.
-   - Builds and executes all unit tests inside `FROM adaskothebeast/nanoserver:<flavour>` across all 4 STA shim toggle modes (`Default`, `OS-Level STA Shim Only`, `Library In-Process STA Shim Only`, and `Both Disabled + Runtime Toggle`).
+   - Runs the suite on the same exact base tag across all 4 STA shim toggle modes (`Default`, `OS-Level STA Shim Only`, `Library In-Process STA Shim Only`, and `Both Disabled + Runtime Toggle`).
+
+Both Dockerfiles accept `--build-arg BASE_IMAGE=<image>` to test a locally
+built candidate instead of the published base. The base-image Dockerfiles still
+build from Microsoft's Nano Server image.
 
 > **Generated binaries:** The per-flavour `sta-shim\` staging directories and all `.exe` files are excluded from Git. Root `.\go.ps1` runs `.\sta-shim\build_shim.ps1` to compile and stage the runtime binaries and native test fixtures, including `NativeShimRegression.exe`.
 > Bitdefender may flag `NativeShimRegression*.exe`, which is built from [`sta-shim\tests\native_regression.cpp`](./sta-shim/tests/native_regression.cpp). If it is flagged during a test build, review the detection and report a suspected false positive to the vendor.
@@ -208,50 +217,63 @@ If you haven't run root `.\go.ps1`, run `.\sta-shim\build_shim.ps1` from the rep
 
 ## 🐳 Docker Hub Tags (`adaskothebeast/nanoserver`)
 
-Each `push.ps1` tags and pushes a floating flavour tag plus exact, minor, and major version tags with the container revision suffix (`-v2.1.0`, `-v2.1`, `-v2`). The examples below show what the scripts are configured to push, not which tags are already published.
+Each `push.ps1` tags and pushes a floating flavour tag plus exact, minor, and major version tags with the container revision suffix (`-v2.2.1`, `-v2.2`, `-v2`). The examples below show what the scripts are configured to push, not which tags are already published.
 
 To bump the 3-tier version tags (`x.x.x`, `x.x`, and `x`) across all 6 subfolder `push.ps1` files at once, run **`set-version.ps1`**:
 
 ```powershell
-# Updates all 6 push.ps1 files (both tag and push lines) to -v2.1.0, -v2.1, and -v2
-.\set-version.ps1 -Version 2.1.0
+# Updates all 6 push.ps1 files (both tag and push lines) to -v2.2.1, -v2.2, and -v2
+.\set-version.ps1 -Version 2.2.1
 
 # Optional: also set the .NET runtime version in Dockerfiles & push.ps1 files
-.\set-version.ps1 -Version 2.1.0 -DotNetVersion 11.0.0
+.\set-version.ps1 -Version 2.2.1 -DotNetVersion 11.0.0
 ```
 
 - **ASP.NET Core 11 (`x86` Kestrel):**
   - `adaskothebeast/nanoserver:aspnet-x86`
-  - `adaskothebeast/nanoserver:aspnet-x86-11.0.0-ltsc2025-v2.1.0`
-  - `adaskothebeast/nanoserver:aspnet-x86-11.0-ltsc2025-v2.1`
+  - `adaskothebeast/nanoserver:aspnet-x86-11.0.0-ltsc2025-v2.2.1`
+  - `adaskothebeast/nanoserver:aspnet-x86-11.0-ltsc2025-v2.2`
   - `adaskothebeast/nanoserver:aspnet-x86-11-ltsc2025-v2`
 - **ASP.NET Core 11 (`x64` Kestrel):**
   - `adaskothebeast/nanoserver:aspnet-x64`
-  - `adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v2.1.0`
-  - `adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v2.1`
+  - `adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v2.2.1`
+  - `adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v2.2`
   - `adaskothebeast/nanoserver:aspnet-x64-11-ltsc2025-v2`
 - **IIS 10 + ASP.NET Core 11 (`x86` OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x86`
-  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0.0-ltsc2025-v2.1.0`
-  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0-ltsc2025-v2.1`
+  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0.0-ltsc2025-v2.2.1`
+  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0-ltsc2025-v2.2`
   - `adaskothebeast/nanoserver:iis-aspnet-x86-11-ltsc2025-v2`
 - **IIS 10 + ASP.NET Core 11 (`x64` InProcess / OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x64`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0.0-ltsc2025-v2.1.0`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0-ltsc2025-v2.1`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0.0-ltsc2025-v2.2.1`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0-ltsc2025-v2.2`
   - `adaskothebeast/nanoserver:iis-aspnet-x64-11-ltsc2025-v2`
 - **IIS 10 + .NET Framework 4.8.1 (`x86`):**
   - `adaskothebeast/nanoserver:iis-netfx-x86`
-  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8.1-ltsc2025-v2.1.0`
-  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8-ltsc2025-v2.1`
+  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8.1-ltsc2025-v2.2.1`
+  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8-ltsc2025-v2.2`
   - `adaskothebeast/nanoserver:iis-netfx-x86-4-ltsc2025-v2`
 - **IIS 10 + .NET Framework 4.8.1 (`x64`):**
   - `adaskothebeast/nanoserver:iis-netfx-x64`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v2.1.0`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8-ltsc2025-v2.1`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v2.2.1`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8-ltsc2025-v2.2`
   - `adaskothebeast/nanoserver:iis-netfx-x64-4-ltsc2025-v2`
 
 ---
+
+## What's New in `v2.2.1`
+
+**wkhtmltox 0.12.6 x64 no longer hangs on the second PDF conversion in the same
+native session.** The shim now invokes thread-local `WH_GETMESSAGE` hooks from
+`PeekMessage` and `GetMessage`, allowing Qt to keep delivering queued events.
+The [headless font and app-local spooler setup below](#wkhtmltox-pdf-rendering-on-nano-server)
+still applies. Per-PDF session recycling is no longer needed to avoid this hang.
+
+Native hook regressions passed on x64 and x86 under WoW64. On x64, the unchanged
+wkhtmltox binary rendered five PDFs in one native session, and NanoApi served
+100 PDF requests with 10 client threads and session recycling disabled.
+The bundled .NET versions are unchanged.
 
 ## What's New in `v2.1.0`
 
@@ -262,7 +284,7 @@ for headless HTML-to-PDF conversion. The shim adds the missing GDI exports
 `GetCharABCWidthsFloatW` and `ResetDCW` and provides opt-in font enumeration,
 metrics, TrueType tables, and glyph outlines.
 
-1. Use a Nano image built with the `2.1.0` shim and set
+1. Use a Nano image with the headless font shim (`2.1.0` or later) and set
    `NANOSERVER_ENABLE_HEADLESS_FONTS=1` before starting the process.
 2. Put an app-local `winspool.drv` beside `wkhtmltox.dll` for `EnumFormsW`.
    The copy from `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025`

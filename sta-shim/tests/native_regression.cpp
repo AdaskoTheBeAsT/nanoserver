@@ -999,6 +999,89 @@ void TestCbtWindowAttachment() {
     UnregisterClassW(cls.lpszClassName, instance);
 }
 
+constexpr UINT kGetMessageProbe = WM_APP + 270;
+HHOOK getMessageOlder = nullptr;
+std::vector<int> getMessageOrder;
+
+LRESULT CALLBACK GetMessageOlderProc(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HC_ACTION) {
+        auto* msg = reinterpret_cast<MSG*>(lParam);
+        if (msg->message == kGetMessageProbe || msg->message == WM_QUIT) {
+            getMessageOrder.push_back(wParam == PM_REMOVE ? 1 : 3);
+            msg->wParam += 1;
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+LRESULT CALLBACK GetMessageNewerProc(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HC_ACTION) {
+        auto* msg = reinterpret_cast<MSG*>(lParam);
+        if (msg->message == kGetMessageProbe) {
+            if (msg->wParam == 10) {
+                getMessageOrder.push_back(wParam == PM_REMOVE ? 2 : 4);
+                if (wParam == PM_REMOVE) {
+                    MSG nested{};
+                    Check("GETMESSAGE_nested_post_and_retrieve",
+                        PostThreadMessageW(GetCurrentThreadId(), kGetMessageProbe + 1, 42, 0) &&
+                        PeekMessageW(&nested, nullptr, kGetMessageProbe + 1, kGetMessageProbe + 1, PM_REMOVE) &&
+                        nested.wParam == 42);
+                }
+            } else if (msg->wParam == 20) {
+                getMessageOrder.push_back(5);
+                Check("GETMESSAGE_unhook_during_chain", UnhookWindowsHookEx(getMessageOlder) != FALSE);
+            }
+        } else if (msg->message == kGetMessageProbe + 1) {
+            getMessageOrder.push_back(6);
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+void TestGetMessageHooks() {
+    MSG msg{};
+    PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
+    const DWORD threadId = GetCurrentThreadId();
+    getMessageOlder = SetWindowsHookExA(WH_GETMESSAGE, GetMessageOlderProc, nullptr, threadId);
+    HHOOK newer = SetWindowsHookExW(WH_GETMESSAGE, GetMessageNewerProc, nullptr, threadId);
+    Require(getMessageOlder && newer && getMessageOlder != newer, "install independent GETMESSAGE hooks");
+
+    bool otherThreadReceived = false;
+    std::thread other([&] {
+        MSG otherMsg{};
+        PeekMessageW(&otherMsg, nullptr, 0, 0, PM_NOREMOVE);
+        otherThreadReceived = PostThreadMessageW(GetCurrentThreadId(), kGetMessageProbe, 30, 0) &&
+            PeekMessageW(&otherMsg, nullptr, kGetMessageProbe, kGetMessageProbe, PM_REMOVE) &&
+            otherMsg.wParam == 30;
+    });
+    other.join();
+    Check("GETMESSAGE_thread_local", otherThreadReceived && getMessageOrder.empty());
+
+    Check("GETMESSAGE_empty_peek", !PeekMessageW(&msg, nullptr, kGetMessageProbe, kGetMessageProbe, PM_REMOVE) &&
+        getMessageOrder.empty());
+    Require(PostThreadMessageW(threadId, kGetMessageProbe, 10, 0) != FALSE, "post GETMESSAGE probe");
+    Check("GETMESSAGE_peek_noremove_chain",
+        PeekMessageA(&msg, nullptr, kGetMessageProbe, kGetMessageProbe, PM_NOREMOVE) &&
+        msg.wParam == 11 && getMessageOrder == std::vector<int>({4, 3}));
+    Check("GETMESSAGE_get_remove_chain",
+        GetMessageW(&msg, nullptr, kGetMessageProbe, kGetMessageProbe) > 0 &&
+        msg.wParam == 11 && getMessageOrder == std::vector<int>({4, 3, 2, 6, 1}));
+
+    PostQuitMessage(17);
+    Check("GETMESSAGE_quit_reaches_hook", GetMessageA(&msg, nullptr, 0, 0) == 0 &&
+        msg.message == WM_QUIT && msg.wParam == 18 && getMessageOrder.back() == 1);
+
+    Require(PostThreadMessageW(threadId, kGetMessageProbe, 20, 0) != FALSE, "post unhook probe");
+    Check("GETMESSAGE_removed_hook_is_skipped",
+        PeekMessageW(&msg, nullptr, kGetMessageProbe, kGetMessageProbe, PM_REMOVE) && msg.wParam == 20 &&
+        getMessageOrder == std::vector<int>({4, 3, 2, 6, 1, 1, 5}));
+    Check("GETMESSAGE_unhook", UnhookWindowsHookEx(newer) != FALSE);
+    Require(PostThreadMessageW(threadId, kGetMessageProbe, 30, 0) != FALSE, "post after unhook");
+    Check("GETMESSAGE_no_callback_after_unhook",
+        PeekMessageW(&msg, nullptr, kGetMessageProbe, kGetMessageProbe, PM_REMOVE) && msg.wParam == 30 &&
+        getMessageOrder == std::vector<int>({4, 3, 2, 6, 1, 1, 5}));
+}
+
 void TestLegacyCalculationImports() {
     ACTIVATION_CONTEXT_BASIC_INFORMATION context{};
     SIZE_T required = 0;
@@ -1275,6 +1358,7 @@ int wmain(int argc, wchar_t* argv[]) {
     TestLegacyCalculationImports();
     TestLegacyCompatibility(requireShim);
     TestCbtWindowAttachment();
+    TestGetMessageHooks();
     TestModelessDialogs();
     Require(Register(L"RTBasic") != 0, "register basic");
     TestLifecycleAndExtraBytes();

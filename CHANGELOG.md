@@ -6,6 +6,19 @@ applications, and build tooling.
 Versions below identify the repository and container revision, not the bundled
 .NET runtime version.
 
+## 2.2.1
+
+### Fixed
+
+- Deliver thread-local `WH_GETMESSAGE` callbacks when `PeekMessage` or
+  `GetMessage` retrieves a message. This fixes a hang on the second
+  wkhtmltox 0.12.6 x64 PDF conversion in one native session.
+
+### Changed
+
+- Set all six flavour scripts to `v2.2.1`, `v2.2`, and `v2`. The bundled
+  .NET and ASP.NET Core `11.0.0` and .NET Framework `4.8.1` are unchanged.
+
 ## 1.8.0 - 2026-11-15
 
 ### Added

@@ -38,11 +38,18 @@ $savedFailAt = $env:FAKE_TEST_FAIL_AT
 try {
     foreach ($flavour in $flavours) {
         $testDockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\Tests\Dockerfile") -Raw
+        $sampleDockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\HealthApi\Dockerfile") -Raw
         $base = $flavour.Substring("nanoserver-".Length)
+        $runtime = if ($base -like "iis-netfx-*") { "4.8.1" } else { "11.0.0" }
+        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v2.2.1"
         Assert-Check "R16_${flavour}_candidate_base_override" (
-            $testDockerfile.Contains("ARG BASE_IMAGE=adaskothebeast/nanoserver:$base") -and
+            $testDockerfile -cmatch "(?m)^$([regex]::Escape($baseArg))\r?$" -and
             $testDockerfile.Contains('FROM ${BASE_IMAGE}') -and
             $testDockerfile.IndexOf("ARG BASE_IMAGE=") -lt $testDockerfile.IndexOf("FROM "))
+        Assert-Check "R16_${flavour}_sample_base_override" (
+            $sampleDockerfile -cmatch "(?m)^$([regex]::Escape($baseArg))\r?$" -and
+            $sampleDockerfile.Contains('FROM ${BASE_IMAGE}') -and
+            $sampleDockerfile.IndexOf("ARG BASE_IMAGE=") -lt $sampleDockerfile.IndexOf("FROM "))
         $source = Join-Path $repo "$flavour\install_features.cmd"
         if (-not (Test-Path -LiteralPath $source)) {
             $source = Join-Path $repo "$flavour\install_capabilities.cmd"
