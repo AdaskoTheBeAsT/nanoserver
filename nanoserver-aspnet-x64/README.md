@@ -4,7 +4,7 @@
 
 From this directory:
 
-- Build: `go.ps1` (`docker build -t adaskothebeast/nanoserver:aspnet-x64 .`)
+- Build: `go.ps1` (`docker build --pull -t adaskothebeast/nanoserver:aspnet-x64 .`)
 - Run: `run.ps1` (`docker run --rm -it -p 8080:8080 adaskothebeast/nanoserver:aspnet-x64`)
 - Tag & push: `push.ps1`
 

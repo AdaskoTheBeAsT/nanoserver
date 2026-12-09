@@ -45,8 +45,8 @@ try {
         $testDockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\Tests\Dockerfile") -Raw
         $sampleDockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\HealthApi\Dockerfile") -Raw
         $base = $flavour.Substring("nanoserver-".Length)
-        $runtime = if ($base -like "iis-netfx-*") { "4.8.1" } else { "11.0.0" }
-        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v3.0.0"
+        $runtime = if ($base -like "iis-netfx-*") { "4.8.1" } else { "11.0.1" }
+        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v3.0.1"
         Assert-Check "R16_${flavour}_candidate_base_override" (
             $testDockerfile -cmatch "(?m)^$([regex]::Escape($baseArg))\r?$" -and
             $testDockerfile.Contains('FROM ${BASE_IMAGE}') -and
@@ -131,6 +131,9 @@ exit /b 0
                 $reportedSuccess -eq ($case.Expected -eq 0))
         }
 
+        $goScript = Get-Content -LiteralPath (Join-Path $repo "$flavour\go.ps1") -Raw
+        Assert-Check "R18_${flavour}_base_go_uses_pull" (
+            $goScript.Contains("docker build --pull -t adaskothebeast/nanoserver:$base ."))
         $dockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\Dockerfile") -Raw
         if ($flavour -in $pureX64Flavours) {
             Assert-Check "R17_${flavour}_pure_x64_no_wow64_flag" (-not $dockerfile.Contains("--require-wow64"))
@@ -164,6 +167,8 @@ exit /b 0
             Assert-Check "R17_${flavour}_trimmed_netfx_stage" (
                 $dockerfile.Contains("trim_netfx.ps1") -and
                 $dockerfile.Contains('COPY --from=installer ["C:/netfx_trimmed/", "C:/Windows/Microsoft.NET/"]'))
+            Assert-Check "R18_${flavour}_netfx_uses_patched_runtime_base" (
+                $dockerfile -cmatch '(?m)^FROM mcr\.microsoft\.com/dotnet/framework/runtime:4\.8\.1-windowsservercore-ltsc2025 AS installer\r?$')
         }
         if ($flavour.Contains("-iis-")) {
             Assert-Check "R14_${flavour}_foreground_monitor" (
@@ -179,7 +184,7 @@ exit /b 0
     foreach ($flavour in $flavours) {
         $folder = Join-Path $publish $flavour
         New-Item -ItemType Directory -Path $folder | Out-Null
-        Set-Content -LiteralPath (Join-Path $folder "Dockerfile") -Value "ARG DOTNET_VERSION=11.0.0"
+        Set-Content -LiteralPath (Join-Path $folder "Dockerfile") -Value "ARG DOTNET_VERSION=11.0.1"
         Set-Content -LiteralPath (Join-Path $folder "push.ps1") -Value "# Replaced by the real version updater"
     }
     $mock = @'

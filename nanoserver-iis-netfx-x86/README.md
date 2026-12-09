@@ -4,7 +4,7 @@
 
 From this directory:
 
-- Build: `go.ps1` (`docker build -t adaskothebeast/nanoserver:iis-netfx-x86 .`)
+- Build: `go.ps1` (`docker build --pull -t adaskothebeast/nanoserver:iis-netfx-x86 .`)
 - Run: `run.ps1` (`docker run --rm -it -p 8080:80 adaskothebeast/nanoserver:iis-netfx-x86`)
 - Tag & push: `push.ps1`
 

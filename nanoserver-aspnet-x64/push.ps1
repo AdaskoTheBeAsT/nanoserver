@@ -1,7 +1,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-docker image tag adaskothebeast/nanoserver:aspnet-x64 adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v3.0.0
+docker image tag adaskothebeast/nanoserver:aspnet-x64 adaskothebeast/nanoserver:aspnet-x64-11.0.1-ltsc2025-v3.0.1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 docker image tag adaskothebeast/nanoserver:aspnet-x64 adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v3.0
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -9,7 +9,7 @@ docker image tag adaskothebeast/nanoserver:aspnet-x64 adaskothebeast/nanoserver:
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 docker image push adaskothebeast/nanoserver:aspnet-x64
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-docker image push adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v3.0.0
+docker image push adaskothebeast/nanoserver:aspnet-x64-11.0.1-ltsc2025-v3.0.1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 docker image push adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v3.0
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

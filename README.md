@@ -2,7 +2,7 @@
 
 **Run the "impossible" .NET workloads on Windows Nano Server 2025 (`ltsc2025`).**
 
-This README describes the **`3.0.0`** **8-flavour** release configuration. See [Image Size Optimization Architecture & Measured Results](#-image-size-optimization-architecture--measured-results), [what's new in `3.0.0`](#whats-new-in-v300), [what changed in `2.2.1`](#whats-new-in-v221), [what changed in `2.1.0`](#whats-new-in-v210), [what changed in `2.0.0`](#whats-new-in-v200), and [what changed in `1.8.0`](#whats-new-in-v180).
+This README describes the **`3.0.1`** **8-flavour** release configuration (December 2026 security rebuild). See [what's new in `3.0.1`](#whats-new-in-v301), [Image Size Optimization Architecture & Measured Results](#-image-size-optimization-architecture--measured-results), [what's new in `3.0.0`](#whats-new-in-v300), [what changed in `2.2.1`](#whats-new-in-v221), [what changed in `2.1.0`](#whats-new-in-v210), [what changed in `2.0.0`](#whats-new-in-v200), and [what changed in `1.8.0`](#whats-new-in-v180).
 
 This repository provides community-maintained, reusable **Nano Server 2025 base images** (and sample `HealthApi` apps) published to a single unified Docker Hub repository (**`adaskothebeast/nanoserver`**) for the exact .NET scenarios where Microsoft's official images normally force you onto massive **5–8 GB Windows Server Core** containers:
 
@@ -269,7 +269,7 @@ Every folder is cleanly separated into three parts:
    - Uses `.dockerignore` to ignore `HealthApi\` and `Tests\` so application or test changes never trigger a base image rebuild.
 2. 🚀 **Part 2 — Sample `HealthApi` Container (`<folder>\HealthApi\Dockerfile`)**
    - Compiles `HealthApi.csproj` using `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025` as a multi-stage build step.
-   - Layers the published output onto the exact `v3.0.0` base tag for that flavour.
+   - Layers the published output onto the exact `v3.0.1` base tag for that flavour.
    - Serves `GET /health` ➡️ `200 OK` `{"status":"Healthy"}`.
 3. 🧪 **Part 3 — Self-Contained COM & STA Test Suite (`<folder>\Tests\Dockerfile`)**
    - Contains C++ ATL COM server source (`Tests\src\NativeCOM\`), native lifetime-probe source (`Tests\src\NativeLifetimeProbe\`), prebuilt fixtures (`Tests\native\`), and the managed suite (`Tests\AdaskoTheBeAsT.Interop.COM.Test\`). The managed library is the `AdaskoTheBeAsT.Interop.COM` 5.1.0 NuGet package, not source in `Tests\src`.
@@ -294,7 +294,7 @@ Each flavour uses the same simple PowerShell (`.ps1`) scripts:
 - 🔨 **`go.ps1`** — Build the reusable base host image (running root `.\go.ps1` first builds the shim, `fod_transplant.exe`, and native test fixtures, then builds all 8 flavours). These images require a Windows Docker engine. If Docker Desktop has a `desktop-windows` context, select it for the current PowerShell session with `$env:DOCKER_CONTEXT = 'desktop-windows'`.
 
   ```powershell
-  docker build -t adaskothebeast/nanoserver:<flavour> .
+  docker build --pull -t adaskothebeast/nanoserver:<flavour> .
   ```
 
 - ▶️ **`run.ps1`** — Run the base host container interactively on port `8080`:
@@ -348,60 +348,78 @@ If you haven't run root `.\go.ps1`, run `.\sta-shim\build_shim.ps1` from the rep
 
 ## 🐳 Docker Hub Tags (`adaskothebeast/nanoserver`)
 
-Each `push.ps1` tags and pushes a floating flavour tag plus exact, minor, and major version tags with the container revision suffix (`-v3.0.0`, `-v3.0`, `-v3`). The examples below show what the scripts are configured to push, not which tags are already published.
+Each `push.ps1` tags and pushes a floating flavour tag plus exact, minor, and major version tags with the container revision suffix (`-v3.0.1`, `-v3.0`, `-v3`). The examples below show what the scripts are configured to push, not which tags are already published.
 
 To bump the 3-tier version tags (`x.x.x`, `x.x`, and `x`) across all 8 subfolder `push.ps1` files at once, run **`set-version.ps1`**:
 
 ```powershell
-# Updates all 8 push.ps1 files (both tag and push lines) to -v3.0.0, -v3.0, and -v3
-.\set-version.ps1 -Version 3.0.0
+# Updates all 8 push.ps1 files (both tag and push lines) to -v3.0.1, -v3.0, and -v3
+.\set-version.ps1 -Version 3.0.1
 
 # Optional: also set the .NET runtime version in Dockerfiles & push.ps1 files
-.\set-version.ps1 -Version 3.0.0 -DotNetVersion 11.0.0
+.\set-version.ps1 -Version 3.0.1 -DotNetVersion 11.0.1
 ```
 
 - **ASP.NET Core 11 (`x86` Kestrel):**
   - `adaskothebeast/nanoserver:aspnet-x86`
-  - `adaskothebeast/nanoserver:aspnet-x86-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:aspnet-x86-11.0.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:aspnet-x86-11.0-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:aspnet-x86-11-ltsc2025-v3`
 - **ASP.NET Core 11 (`x64` Kestrel):**
   - `adaskothebeast/nanoserver:aspnet-x64`
-  - `adaskothebeast/nanoserver:aspnet-x64-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:aspnet-x64-11.0.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:aspnet-x64-11.0-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:aspnet-x64-11-ltsc2025-v3`
 - **IIS 10 + ASP.NET Core 11 (`x86` OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x86`
-  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:iis-aspnet-x86-11.0-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:iis-aspnet-x86-11-ltsc2025-v3`
 - **IIS 10 + ASP.NET Core 11 (`x64` Hybrid w/ WoW64, InProcess / OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x64`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:iis-aspnet-x64-11.0-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:iis-aspnet-x64-11-ltsc2025-v3`
 - **IIS 10 + ASP.NET Core 11 (`x64` Pure, no WoW64, InProcess / OutOfProcess):**
   - `adaskothebeast/nanoserver:iis-aspnet-x64-pure`
-  - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11.0.0-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11.0.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11.0-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:iis-aspnet-x64-pure-11-ltsc2025-v3`
 - **IIS 10 + .NET Framework 4.8.1 (`x86`):**
   - `adaskothebeast/nanoserver:iis-netfx-x86`
-  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8.1-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x86-4.8.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:iis-netfx-x86-4.8-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:iis-netfx-x86-4-ltsc2025-v3`
 - **IIS 10 + .NET Framework 4.8.1 (`x64` Hybrid w/ WoW64):**
   - `adaskothebeast/nanoserver:iis-netfx-x64`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-4.8.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:iis-netfx-x64-4.8-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:iis-netfx-x64-4-ltsc2025-v3`
 - **IIS 10 + .NET Framework 4.8.1 (`x64` Pure, no WoW64):**
   - `adaskothebeast/nanoserver:iis-netfx-x64-pure`
-  - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4.8.1-ltsc2025-v3.0.0`
+  - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4.8.1-ltsc2025-v3.0.1`
   - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4.8-ltsc2025-v3.0`
   - `adaskothebeast/nanoserver:iis-netfx-x64-pure-4-ltsc2025-v3`
 
 ---
+
+## What's New in `v3.0.1`
+
+**December 2026 emergency security rebuild addressing Microsoft's December 8, 2026 security updates — including the critical actively exploited IIS / ASP.NET Framework RCE ("NemesIIS"), the `HTTP.sys` `web.config` leak ("iis2bleed"), the Windows Server 2025 December 2026 base OS update, and `.NET 11.0.1` / `ASP.NET Core 11.0.1`.**
+
+Because Windows containers do not support in-place Windows Update patching from the host, **all 8 base container images and downstream application images must be rebuilt and redeployed** onto `v3.0.1`.
+
+- **Critical `.NET Framework` / IIS RCE — [CVE-2026-142748 ("NemesIIS")](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748) (CVSS 9.8, CWE-94):**
+  - Unauthenticated, single-request code injection in classic ASP.NET's dynamic compilation pipeline on IIS (`.NET Framework 3.5` and `4.6.2`–`4.8.1`, Windows Server 2012–2025). Public PoCs and active in-the-wild exploitation were reported within hours of disclosure on December 9, 2026 ([CERT-EU Advisory 2026-024](https://cert.europa.eu/publications/security-advisories/2026-024/)). ASP.NET Core is not affected.
+  - Fixed on Windows Server 2025 by the [December 8, 2026 `.NET Framework` Cumulative Update (`KB5137282`)](https://learn.microsoft.com/en-us/dotnet/framework/release-notes/2026/12-08-december-cumulative-update), which updates `System.Web.dll` to `4.8.9366.0`.
+  - **Dockerfile fix for `iis-netfx-*`:** Bare `mcr.microsoft.com/windows/servercore:ltsc2025` (and `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025`) does **not** include `.NET Framework` cumulative updates. All three `.NET Framework 4.8.1` IIS Dockerfiles (`nanoserver-iis-netfx-x64`, `nanoserver-iis-netfx-x64-pure`, and `nanoserver-iis-netfx-x86`) now switch their `installer` stage to `mcr.microsoft.com/dotnet/framework/runtime:4.8.1-windowsservercore-ltsc2025` (currently `4.8.1-20261208-windowsservercore-ltsc2025` with `KB5137282` pre-applied) so both `KB5137282` and future monthly `.NET Framework` patches are harvested automatically.
+- **High-Severity `HTTP.sys` Out-of-Bounds Read — [CVE-2026-145705 ("iis2bleed")](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-145705) (CVSS 7.5) & Windows Server 2025 Base OS Update (`KB5134635`, OS Build `10.0.26100.34029`):**
+  - Fixes an unauthenticated `HTTP.sys` HTTP/2 and HTTP/3 range-request out-of-bounds read that can leak cached files (such as `web.config`, including explicit `machineKey` secrets) or crash the host, along with the full December 8, 2026 Windows Server 2025 cumulative security update (`KB5134635`, shipped in [Windows Server containers for December 2026 (`KB5136600`)](https://support.microsoft.com/en-us/servicing/os/server-containers/2026/12/windows-server-container-for-december-2026)).
+  - All 8 base-image `go.ps1` scripts now pass `docker build --pull` so rebuilds always pull fresh `mcr.microsoft.com/windows/nanoserver:ltsc2025` (`ltsc2025-KB5134635`) and builder images instead of reusing cached layers.
+- **`.NET 11.0.1` & `ASP.NET Core 11.0.1` ([December 8, 2026 Servicing Update](https://devblogs.microsoft.com/dotnet/dotnet-and-dotnet-framework-december-2026-servicing-updates/)):**
+  - Updated all 5 ASP.NET Core flavours (`aspnet-x64`, `aspnet-x86`, `iis-aspnet-x64`, `iis-aspnet-x64-pure`, and `iis-aspnet-x86`) from `11.0.0` to **`11.0.1`** (both the ASP.NET Core runtime and ANCM V2 `aspnetcoremodule_x64_en_v2_11.0.1.msi`), addressing **26 CVEs** across `.NET 11` and `ASP.NET Core 11` — including remote code execution vulnerabilities ([CVE-2026-133293](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-133293), Microsoft QUIC [CVE-2026-135352](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-135352) CVSS 9.8, and [CVE-2026-139922](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-139922)), ASP.NET Core Elevation of Privilege ([CVE-2026-133290](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-133290)), information disclosures, security feature bypasses, and denial-of-service fixes.
+  - Downstream apps referencing out-of-band NuGet packages `Microsoft.AspNetCore.Grpc.JsonTranscoding` (`CVE-2026-133295`), `System.Security.Cryptography.Cose` (`CVE-2026-133286`), or `System.Net.Http.WinHttpHandler` (`CVE-2026-133287`) should also update those packages to `11.0.1` and rebuild.
+- **Tag & build updates:** Bumped all 8 flavour `push.ps1` scripts, `HealthApi`/`Tests` `BASE_IMAGE` defaults, and `sta-shim/tests/test_scripts.ps1` assertions to `v3.0.1` (`11.0.1` for ASP.NET Core; `4.8.1` for `.NET Framework`). If internet-facing `.NET Framework` IIS containers were exposed prior to patching, review logs for signs of compromise and rotate any explicit `machineKey` or application secrets.
 
 ## What's New in `v3.0.0`
 

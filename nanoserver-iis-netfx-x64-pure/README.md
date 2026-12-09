@@ -6,7 +6,7 @@ This pure-x64 flavour omits the `WOWSupport` capability and 32-bit `wow64_runtim
 
 From this directory:
 
-- Build: `go.ps1` (`docker build -t adaskothebeast/nanoserver:iis-netfx-x64-pure .`)
+- Build: `go.ps1` (`docker build --pull -t adaskothebeast/nanoserver:iis-netfx-x64-pure .`)
 - Run: `run.ps1` (`docker run --rm -it -p 8080:80 adaskothebeast/nanoserver:iis-netfx-x64-pure`)
 - Tag & push: `push.ps1`
 

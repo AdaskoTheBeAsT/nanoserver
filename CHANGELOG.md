@@ -6,6 +6,42 @@ applications, and build tooling.
 Versions below identify the repository and container revision, not the bundled
 .NET runtime version.
 
+## 3.0.1 - 2026-12-09
+
+### Security
+
+- Configured all 8 flavours for the **December 8, 2026** Microsoft security
+  updates (requiring full container image rebuilds):
+  - **CVE-2026-142748 ("NemesIIS", CVSS 9.8):** Critical unauthenticated
+    single-request RCE in classic ASP.NET on `.NET Framework` + IIS (actively
+    exploited in the wild on December 9, 2026; fixed on Windows Server 2025 by
+    `KB5137282` / `System.Web.dll` `4.8.9366.0`). Switched the `installer` stage
+    of all three `nanoserver-iis-netfx-*` Dockerfiles from
+    `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025` (which does
+    not include `.NET Framework` cumulative updates) to
+    `mcr.microsoft.com/dotnet/framework/runtime:4.8.1-windowsservercore-ltsc2025`
+    so `KB5137282` and future monthly `.NET Framework` updates are included.
+  - **CVE-2026-145705 ("iis2bleed", CVSS 7.5) & Windows Server 2025 OS rollup
+    (`KB5134635`, OS Build `10.0.26100.34029` / `KB5136600`):** Fixed `HTTP.sys`
+    out-of-bounds read and December 2026 OS CVEs by adding `--pull` to all 8
+    base-image `go.ps1` scripts so rebuilds always pull fresh
+    `mcr.microsoft.com/windows/nanoserver:ltsc2025` (`ltsc2025-KB5134635`) and
+    builder base images.
+  - **`.NET 11.0.1` / `ASP.NET Core 11.0.1` (26 CVEs):** Updated
+    `ARG DOTNET_VERSION` from `11.0.0` to `11.0.1` across all 5 ASP.NET Core
+    Dockerfiles (runtime and ANCM V2 `11.0.1`), covering RCEs (`CVE-2026-133293`,
+    Microsoft QUIC `CVE-2026-135352` and `CVE-2026-139922`), ASP.NET Core EoP
+    (`CVE-2026-133290`), info disclosures, security feature bypasses, and DoS
+    fixes.
+
+### Changed
+
+- Ran `.\set-version.ps1 -Version 3.0.1 -DotNetVersion 11.0.1` and updated all 8
+  flavour `push.ps1` scripts, `HealthApi`/`Tests` `BASE_IMAGE` defaults,
+  `set-version.ps1` default fallback, `README.md`, subfolder `README.md` build
+  commands, and `sta-shim/tests/test_scripts.ps1` assertions to `v3.0.1` /
+  `11.0.1` (`4.8.1` for `.NET Framework` flavours).
+
 ## 3.0.0
 
 ### Added

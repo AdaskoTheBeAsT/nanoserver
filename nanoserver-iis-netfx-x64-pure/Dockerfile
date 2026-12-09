@@ -1,5 +1,7 @@
 # escape=`
-FROM mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025 AS installer
+# Use dotnet/framework/runtime:4.8.1-windowsservercore-ltsc2025 (not bare servercore or dotnet/sdk)
+# so monthly .NET Framework 4.8.1 cumulative security updates (such as KB5137282 for CVE-2026-142748) are included.
+FROM mcr.microsoft.com/dotnet/framework/runtime:4.8.1-windowsservercore-ltsc2025 AS installer
 
 SHELL ["cmd", "/S", "/C"]
 

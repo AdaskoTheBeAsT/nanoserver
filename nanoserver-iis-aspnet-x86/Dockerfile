@@ -1,9 +1,9 @@
 # escape=`
-ARG DOTNET_VERSION=11.0.0
+ARG DOTNET_VERSION=11.0.1
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025 AS installer
 
-ARG DOTNET_VERSION=11.0.0
+ARG DOTNET_VERSION=11.0.1
 
 SHELL ["cmd", "/S", "/C"]
 WORKDIR C:\src
@@ -57,7 +57,7 @@ RUN DISM /Online /Get-Capabilities >nul `
 
 FROM mcr.microsoft.com/windows/nanoserver:ltsc2025
 
-ARG DOTNET_VERSION=11.0.0
+ARG DOTNET_VERSION=11.0.1
 
 SHELL ["cmd", "/S", "/C"]
 USER ContainerAdministrator

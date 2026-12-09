@@ -22,7 +22,7 @@ Copy-Item -LiteralPath (Join-Path $rootShimDir "trim_netfx.ps1") -Destination (J
 
 Push-Location $PSScriptRoot
 try {
-    docker build -t adaskothebeast/nanoserver:iis-netfx-x86 .
+    docker build --pull -t adaskothebeast/nanoserver:iis-netfx-x86 .
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location

@@ -21,7 +21,7 @@ Copy-Item -Path ($payloads | ForEach-Object { Join-Path $rootShimDir $_ }) -Dest
 
 Push-Location $PSScriptRoot
 try {
-    docker build -t adaskothebeast/nanoserver:aspnet-x86 .
+    docker build --pull -t adaskothebeast/nanoserver:aspnet-x86 .
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
