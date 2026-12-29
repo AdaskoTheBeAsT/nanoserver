@@ -46,7 +46,7 @@ try {
         $sampleDockerfile = Get-Content -LiteralPath (Join-Path $repo "$flavour\HealthApi\Dockerfile") -Raw
         $base = $flavour.Substring("nanoserver-".Length)
         $runtime = if ($base -like "iis-netfx-*") { "4.8.1" } else { "11.0.1" }
-        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v3.0.1"
+        $baseArg = "ARG BASE_IMAGE=adaskothebeast/nanoserver:$base-$runtime-ltsc2025-v3.0.2"
         Assert-Check "R16_${flavour}_candidate_base_override" (
             $testDockerfile -cmatch "(?m)^$([regex]::Escape($baseArg))\r?$" -and
             $testDockerfile.Contains('FROM ${BASE_IMAGE}') -and

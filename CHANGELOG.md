@@ -6,6 +6,33 @@ applications, and build tooling.
 Versions below identify the repository and container revision, not the bundled
 .NET runtime version.
 
+## 3.0.2 - 2026-12-29
+
+### Security
+
+- Rebuilt all 8 flavours on Microsoft's **December 10, 2026** out-of-band Windows
+  Server 2025 security update (**`KB5143580`**, OS Build `10.0.26100.34034`):
+  - **CVE-2026-105519 (CVSS 8.1, Critical, actively exploited):** Unauthenticated
+    IIS path/query desynchronization vulnerability allowing attackers to bypass
+    application access restrictions (such as ASP.NET Forms authentication or
+    URL-based authorization), expose sensitive data, cause denial of service, or
+    achieve remote code execution. Separate from the December 8 `.NET Framework`
+    update (`KB5137282` / `CVE-2026-142748`); both updates are required on IIS
+    workloads.
+  - Pulls refreshed `10.0.26100.34034` base images across all stages:
+    `mcr.microsoft.com/windows/nanoserver:ltsc2025` (`ltsc2025-KB5143580`),
+    `mcr.microsoft.com/dotnet/framework/runtime:4.8.1-windowsservercore-ltsc2025`
+    (carrying both `KB5137282` and `KB5143580`), and
+    `mcr.microsoft.com/dotnet/sdk:11.0-windowsservercore-ltsc2025`.
+
+### Changed
+
+- Ran `.\set-version.ps1 -Version 3.0.2` and updated all 8 flavour `push.ps1`
+  scripts, `HealthApi`/`Tests` `BASE_IMAGE` defaults, `README.md`, and
+  `sta-shim/tests/test_scripts.ps1` assertions to `v3.0.2`. Bundled `.NET` /
+  `ASP.NET Core` (`11.0.1`) and `.NET Framework` (`4.8.1`) versions are
+  unchanged.
+
 ## 3.0.1 - 2026-12-09
 
 ### Security
